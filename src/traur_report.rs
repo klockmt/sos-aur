@@ -45,8 +45,9 @@ fn findings(value: &Value) -> Result<Report, String> {
     };
     let mut findings = Vec::new();
     for signal in signals {
-        // Facts describe the package's shape and add nothing to the tier.
-        if text(signal, "role")? != "Fact" {
+        // Facts and provenance add nothing to the tier, and some change from
+        // one day to the next ("3 days old"), which would undo a yes.
+        if !["Fact", "Provenance"].contains(&text(signal, "role")?) {
             findings.push(finding(signal, severity)?);
         }
     }

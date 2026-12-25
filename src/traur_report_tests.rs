@@ -4,6 +4,7 @@ use crate::verdict::Verdict;
 const SIGNALS: &str = r#"[
   {"id":"P-CURL","role":"OverrideGate","description":"downloads and runs","matched_line":"curl x|sh"},
   {"id":"M-FACT","role":"Fact","description":"ships a unit"},
+  {"id":"T-NEW","role":"Provenance","description":"3 days old"},
   {"id":"B-LIST","role":"Capability","description":"listed"}
 ]"#;
 
@@ -33,7 +34,7 @@ fn each_tier_has_its_verdict() {
 }
 
 #[test]
-fn signals_become_findings_with_their_lines_and_facts_are_left_out() {
+fn signals_that_add_risk_become_findings_with_their_lines() {
     let found = report("Malicious", SIGNALS).expect("report").findings;
     let ids: Vec<&str> = found.iter().map(|finding| finding.id.as_str()).collect();
     assert_eq!(ids, ["P-CURL", "B-LIST"]);
