@@ -28,13 +28,13 @@ finished features.
   never clean.
 - `allow` covers one exact recipe digest. A changed recipe blocks again.
   It covers only the findings that were shown, and is stored per package base.
-- An answered question is not asked again while the recipe is unchanged. An
-  answer is remembered only for suspicious findings, with their exact evidence
-  and the recipe digest. Any change to the recipe asks again, because traur shows
-  only the first line that matches a rule: a second payload would look the same.
-  Exception: a finding about one file from the second scan is tied to that file's
-  path, content and executable bit, so an unchanged licence or icon is asked
-  about once, not at every update.
+- An answered question is not asked again while the recipe is the same apart from
+  its version. An answer is remembered only for suspicious findings, with their
+  exact evidence and a digest of the whole recipe in which only literal `pkgver`
+  and `pkgrel` values and checksums are blanked, and .SRCINFO is left out. Any
+  other change, in any file, asks again: an accepted file cannot change, and a
+  later recipe cannot start running it, without a new question. `allow` is
+  stricter and holds for the exact recipe digest.
 - Rejection is per package base. The rest of the upgrade continues, and the shim
   lists what was skipped and why at the end, because paru's own message names
   only the failed step.
@@ -136,8 +136,6 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   (demonstrated), or leave a process behind that replaces an archive after the
   inspection. The checks before the build are not affected, because no recipe
   code has run yet.
-- A payload in a file the user already accepted, unused at the time, is not asked
-  about again when a later recipe starts running it.
 - Code hidden in encoded or compressed data that the recipe unpacks is found only
   if traur recognizes the unpacking.
 - traur treats a failed download of its malicious-package list as "not listed".
