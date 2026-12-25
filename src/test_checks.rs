@@ -82,10 +82,11 @@ fn report_for(spec: &str, base: &str) -> Result<Report, CheckError> {
 
 fn finding(severity: Severity, message: String) -> Finding {
     Finding {
-        id: "forced",
+        id: "forced".into(),
         severity,
         message,
         detail: None,
+        rememberable: true,
     }
 }
 

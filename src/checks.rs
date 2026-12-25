@@ -72,10 +72,12 @@ fn collect(results: impl Iterator<Item = (&'static str, Result<Report, CheckErro
 /// A check without an answer is never clean.
 fn failed(name: &str, error: &CheckError) -> Report {
     let finding = Finding {
-        id: "check-failed",
+        id: "check-failed".into(),
         severity: Severity::Suspicious,
         message: format!("the {name} check failed"),
         detail: Some(error.0.clone()),
+        // Saying yes to a missing answer must not silence the next one.
+        rememberable: false,
     };
     Report {
         findings: vec![finding],
@@ -130,10 +132,11 @@ mod tests {
     fn a_failing_archive_check_does_not_hide_the_others() {
         let dangerous = Report {
             findings: vec![Finding {
-                id: "bad",
+                id: "bad".into(),
                 severity: Severity::Dangerous,
                 message: "m".into(),
                 detail: None,
+                rememberable: true,
             }],
             notices: Vec::new(),
         };

@@ -54,10 +54,11 @@ impl Makepkg for FakeMakepkg {
 
 pub fn report(severity: Severity, message: &str) -> Report {
     let finding = Finding {
-        id: "fixture",
+        id: "fixture".into(),
         severity,
         message: message.into(),
         detail: Some(format!("detail of {message}")),
+        rememberable: true,
     };
     Report {
         findings: vec![finding],

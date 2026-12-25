@@ -26,6 +26,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Container scenarios run in parallel, `JOBS` at a time.
 - External programs are found only in absolute `PATH` entries and run with a
   timeout.
+- A private approval store under `$XDG_STATE_HOME/sos-aur`; a record that is
+  corrupt or writable by others approves nothing.
 
 ### Security
 

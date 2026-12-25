@@ -38,10 +38,11 @@ fn compare(declared: Option<&str>, cloned: &str) -> Report {
         return Report::default();
     }
     let finding = Finding {
-        id: "pkgbase-mismatch",
+        id: "pkgbase-mismatch".into(),
         severity: Severity::Suspicious,
         message: format!(".SRCINFO does not name the package base {cloned}"),
         detail: declared.map(|name| format!("it declares {name}")),
+        rememberable: true,
     };
     Report {
         findings: vec![finding],

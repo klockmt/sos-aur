@@ -52,7 +52,8 @@ fn describe(name: &str, verdict: &str, report: &Report) -> String {
     let mut text = format!("sos-aur: {name} is {verdict}:");
     for finding in &report.findings {
         let message = printable(&finding.message);
-        text.push_str(&format!("\n  [{}] {message}", finding.id));
+        let id = printable(&finding.id);
+        text.push_str(&format!("\n  [{id}] {message}"));
         if let Some(detail) = &finding.detail {
             text.push_str(&format!("\n      {}", printable(detail)));
         }

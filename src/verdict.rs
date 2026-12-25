@@ -14,14 +14,17 @@ pub enum Severity {
     Dangerous,
 }
 
-/// Something that must be confirmed or blocks the package.
+/// Something that must be confirmed or blocks the package. An approval names
+/// it by id, message and detail together: an id alone says nothing about what
+/// was seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
-    /// Stable across versions, so an approval can refer to it.
-    pub id: &'static str,
+    pub id: String,
     pub severity: Severity,
     pub message: String,
     pub detail: Option<String>,
+    /// False when the finding says a check could not look.
+    pub rememberable: bool,
 }
 
 /// Something the user should read that never asks a question.
@@ -66,10 +69,11 @@ mod tests {
 
     fn finding(severity: Severity) -> Report {
         let finding = Finding {
-            id: "fixture",
+            id: "fixture".into(),
             severity,
             message: "m".into(),
             detail: None,
+            rememberable: true,
         };
         Report {
             findings: vec![finding],

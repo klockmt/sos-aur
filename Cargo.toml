@@ -13,6 +13,8 @@ test-checks = []
 [dependencies]
 # Discarding typed-ahead input (tcflush) without unsafe code.
 rustix = { version = "1", default-features = false, features = ["std", "termios"] }
+# The store, traur's report and the AUR RPC.
+serde_json = "1"
 # Catching signals without unsafe code.
 signal-hook = "0.4"
 

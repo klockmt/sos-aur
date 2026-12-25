@@ -1,0 +1,164 @@
+//! What is remembered about one package base, and its JSON form. Reading is
+//! strict: anything unexpected is an error, which means nothing is approved.
+
+use serde_json::{Value, json};
+
+use crate::verdict::{Finding, Severity};
+
+/// Bumped when a stored record would be read differently.
+const VERSION: u64 = 1;
+
+/// Findings accepted for one exact recipe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    pub digest: String,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Record {
+    /// AUR maintainer when the package was last admitted.
+    pub maintainer: Option<String>,
+    /// Suspicious findings the user said yes to.
+    pub answered: Option<Approval>,
+    /// Findings let through by `allow`.
+    pub allowed: Option<Approval>,
+    /// What was shown the last time the package was blocked.
+    pub blocked: Option<Approval>,
+}
+
+pub fn to_json(record: &Record) -> Vec<u8> {
+    let value = json!({
+        "version": VERSION,
+        "maintainer": record.maintainer,
+        "answered": record.answered.as_ref().map(approval_value),
+        "allowed": record.allowed.as_ref().map(approval_value),
+        "blocked": record.blocked.as_ref().map(approval_value),
+    });
+    value.to_string().into_bytes()
+}
+
+pub fn from_json(bytes: &[u8]) -> Result<Record, String> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    if value["version"].as_u64() != Some(VERSION) {
+        return Err(format!("version {}, expected {VERSION}", value["version"]));
+    }
+    Ok(Record {
+        maintainer: optional(&value["maintainer"], text)?,
+        answered: optional(&value["answered"], approval)?,
+        allowed: optional(&value["allowed"], approval)?,
+        blocked: optional(&value["blocked"], approval)?,
+    })
+}
+
+fn approval_value(approval: &Approval) -> Value {
+    let findings: Vec<Value> = approval.findings.iter().map(finding_value).collect();
+    json!({ "digest": approval.digest, "findings": findings })
+}
+
+fn finding_value(finding: &Finding) -> Value {
+    json!({
+        "id": finding.id,
+        "dangerous": finding.severity == Severity::Dangerous,
+        "message": finding.message,
+        "detail": finding.detail,
+        "rememberable": finding.rememberable,
+    })
+}
+
+fn optional<T>(
+    value: &Value,
+    read: impl Fn(&Value) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    read(value).map(Some)
+}
+
+fn approval(value: &Value) -> Result<Approval, String> {
+    let listed = value["findings"]
+        .as_array()
+        .ok_or_else(|| format!("findings {}, expected a list", value["findings"]))?;
+    Ok(Approval {
+        digest: text(&value["digest"])?,
+        findings: listed.iter().map(finding).collect::<Result<_, _>>()?,
+    })
+}
+
+fn finding(value: &Value) -> Result<Finding, String> {
+    let severity = if flag(&value["dangerous"])? {
+        Severity::Dangerous
+    } else {
+        Severity::Suspicious
+    };
+    Ok(Finding {
+        id: text(&value["id"])?,
+        severity,
+        message: text(&value["message"])?,
+        detail: optional(&value["detail"], text)?,
+        rememberable: flag(&value["rememberable"])?,
+    })
+}
+
+fn text(value: &Value) -> Result<String, String> {
+    value
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("{value}, expected text"))
+}
+
+fn flag(value: &Value) -> Result<bool, String> {
+    value
+        .as_bool()
+        .ok_or_else(|| format!("{value}, expected true or false"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn full() -> Record {
+        let finding = Finding {
+            id: "P-X".into(),
+            severity: Severity::Dangerous,
+            message: "m \"quoted\"\n".into(),
+            detail: Some("d".into()),
+            rememberable: true,
+        };
+        let approval = Approval {
+            digest: "abc".into(),
+            findings: vec![finding],
+        };
+        Record {
+            maintainer: Some("someone".into()),
+            answered: Some(approval.clone()),
+            allowed: None,
+            blocked: Some(approval),
+        }
+    }
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        for record in [Record::default(), full()] {
+            assert_eq!(from_json(&to_json(&record)), Ok(record));
+        }
+    }
+
+    #[test]
+    fn anything_unexpected_is_an_error() {
+        let good = String::from_utf8(to_json(&full())).expect("text");
+        let broken = [
+            String::new(),
+            "[]".into(),
+            good[..good.len() - 2].into(),
+            good.replace("\"version\":1", "\"version\":2"),
+            good.replace("\"someone\"", "7"),
+            good.replace("\"dangerous\":true", "\"dangerous\":\"yes\""),
+            good.replace("\"digest\":\"abc\"", "\"digest\":null"),
+        ];
+        for text in broken {
+            assert!(from_json(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+}
