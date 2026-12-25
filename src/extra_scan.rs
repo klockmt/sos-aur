@@ -4,7 +4,7 @@
 //! file, so all of them are scanned and repeated findings dropped.
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::private_dir::PrivateDir;
 use crate::recipe_files::{self, RecipeFiles};
@@ -13,8 +13,8 @@ use crate::synthetic::{self, TextFile};
 use crate::unread_files::{self, Content};
 use crate::verdict::{Finding, Notice, Report, Severity};
 
-/// 8 batches hold at least 80 files; a real recipe has a handful.
-const MAX_BATCHES: usize = 8;
+/// A real recipe has a handful; a scan takes some 70 ms.
+const MAX_FILES: usize = 128;
 /// traur reads this one itself. `.SRCINFO` is not read by it, and a build can
 /// run it.
 const OWN: &str = "PKGBUILD";
@@ -44,12 +44,11 @@ pub fn extend(
         .map_err(|error| format!("{}: {error}", dir.display()))?;
     let mut sorted = sort(&root, &recipe_files::list(&root, runner)?);
     let mut extra = Vec::new();
-    let batches = synthetic::batches(&sorted.texts);
-    for batch in batches.iter().take(MAX_BATCHES) {
-        extra.extend(scan_batch(batch, scan)?);
+    for file in sorted.texts.iter().take(MAX_FILES) {
+        extra.extend(scan_file(file, scan)?);
     }
-    if let Some(beyond) = batches.get(MAX_BATCHES) {
-        sorted.findings.push(over_limit(&beyond[0].path));
+    if let Some(beyond) = sorted.texts.get(MAX_FILES) {
+        sorted.findings.push(over_limit(&beyond.path));
     }
     Ok(combine(first, extra, sorted))
 }
@@ -109,50 +108,36 @@ impl Sorted {
     }
 }
 
-fn scan_batch(batch: &[TextFile], scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
+/// One file per scan, so that each finding belongs to a known file and its
+/// rating does not depend on the neighbours.
+fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     let failed = |error: std::io::Error| format!("cannot prepare the second scan: {error}");
     let private = PrivateDir::create(&env::temp_dir()).map_err(failed)?;
     // The name is part of traur's analysis, so it is a fixed, neutral one.
     let dir = private.path().join("recipe-files");
     std::fs::create_dir(&dir).map_err(failed)?;
-    let names = synthetic::write(&dir, batch).map_err(failed)?;
-    let report = scan(&dir)?;
-    let findings = report.findings.into_iter();
+    let names = synthetic::write(&dir, file).map_err(failed)?;
+    let findings = scan(&dir)?.findings.into_iter();
     Ok(findings
-        .map(|found| restore(found, &names, batch))
+        .map(|found| restore(found, &names, &file.path))
         .collect())
 }
 
-/// Puts the recipe's own names back. Install-script findings carry none, so
-/// the file holding the matched line is named.
-fn restore(mut finding: Finding, names: &[(String, PathBuf)], batch: &[TextFile]) -> Finding {
-    let named = rename(&mut finding, names);
-    let holder = finding
-        .detail
-        .as_deref()
-        .and_then(|line| batch.iter().find(|file| file.text.contains(line)));
-    if let Some(file) = holder.filter(|_| !named) {
-        finding.message = format!(
-            "{} (in recipe file {})",
-            finding.message,
-            file.path.display()
-        );
-    }
-    finding
-}
-
-/// Says whether the message named one of the copies.
-fn rename(finding: &mut Finding, names: &[(String, PathBuf)]) -> bool {
+/// Puts the recipe's own name back. Install-script findings carry none.
+fn restore(mut finding: Finding, copies: &[String], path: &Path) -> Finding {
+    let real = path.display().to_string();
     let mut named = false;
-    for (generated, path) in names {
-        let real = path.display().to_string();
-        named |= finding.message.contains(generated.as_str());
-        finding.message = finding.message.replace(generated.as_str(), &real);
+    for copy in copies {
+        named |= finding.message.contains(copy.as_str());
+        finding.message = finding.message.replace(copy.as_str(), &real);
         if let Some(detail) = &mut finding.detail {
-            *detail = detail.replace(generated.as_str(), &real);
+            *detail = detail.replace(copy.as_str(), &real);
         }
     }
-    named
+    if !named {
+        finding.message = format!("{} (in recipe file {real})", finding.message);
+    }
+    finding
 }
 
 /// The rule without traur's prefix for where it was found.

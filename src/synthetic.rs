@@ -1,16 +1,11 @@
-//! A directory that makes traur read any text: a PKGBUILD that lists copies
-//! under generated names, within traur's limits. Names, hidden files and
+//! A directory that makes traur read any text: a PKGBUILD that lists copies of
+//! it under generated names. At most three of them count against traur's limit
+//! of 1 MiB, so a file of 256 KiB fits. Names, hidden files and
 //! extensions of the recipe then make no difference.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-use crate::unread_files::MAX_SIZE;
-
-/// traur's limits on local sources.
-const MAX_SOURCES: usize = 32;
-const MAX_TOTAL: usize = 4 * MAX_SIZE as usize;
 
 const HOOK_FUNCTIONS: [&str; 6] = [
     "pre_install",
@@ -66,47 +61,16 @@ fn shapes(file: &TextFile) -> Vec<Shape> {
     shapes
 }
 
-fn sources(file: &TextFile) -> usize {
-    shapes(file)
-        .iter()
-        .filter(|shape| **shape != Shape::Install)
-        .count()
-}
-
-/// Splits into groups traur reads completely, in order.
-pub fn batches(files: &[TextFile]) -> Vec<&[TextFile]> {
-    let mut batches = Vec::new();
-    let (mut start, mut count, mut total) = (0, 0, 0);
-    for (index, file) in files.iter().enumerate() {
-        let (more, bytes) = (sources(file), sources(file) * file.text.len());
-        if count + more > MAX_SOURCES || total + bytes > MAX_TOTAL {
-            batches.push(&files[start..index]);
-            (start, count, total) = (index, 0, 0);
-        }
-        count += more;
-        total += bytes;
-    }
-    if start < files.len() {
-        batches.push(&files[start..]);
-    }
-    batches
-}
-
-/// Writes one batch into `dir` and returns each generated name with the file
-/// it stands for.
-pub fn write(dir: &Path, batch: &[TextFile]) -> io::Result<Vec<(String, PathBuf)>> {
-    let mut names = Vec::new();
+/// Writes `file` into `dir` and returns the generated names it went under.
+pub fn write(dir: &Path, file: &TextFile) -> io::Result<Vec<String>> {
     let mut copies = Vec::new();
-    for (index, file) in batch.iter().enumerate() {
-        for shape in shapes(file) {
-            let name = format!("rf{index:04}.{}", shape.extension());
-            fs::write(dir.join(&name), &file.text)?;
-            names.push((name.clone(), file.path.clone()));
-            copies.push((shape, name));
-        }
+    for shape in shapes(file) {
+        let name = format!("rf0000.{}", shape.extension());
+        fs::write(dir.join(&name), &file.text)?;
+        copies.push((shape, name));
     }
     fs::write(dir.join("PKGBUILD"), pkgbuild(&copies))?;
-    Ok(names)
+    Ok(copies.into_iter().map(|(_, name)| name).collect())
 }
 
 fn pkgbuild(copies: &[(Shape, String)]) -> String {

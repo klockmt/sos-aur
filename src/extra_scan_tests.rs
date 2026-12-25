@@ -77,7 +77,7 @@ fn srcinfo_and_the_text_in_an_image_are_scanned() {
     let dir = recipe(&[(".SRCINFO", b"url = x; y"), ("icon.png", image)]);
     let scan = FakeScan::new(Vec::new());
     extended(dir.path(), Report::default(), &scan).expect("scan");
-    assert!(scan.seen.borrow()[0].contains("rf0001.sh"), "two files");
+    assert_eq!(scan.seen.borrow().len(), 2);
 }
 
 #[test]
@@ -122,14 +122,12 @@ fn unreadable_files_are_findings_and_media_a_notice() {
 
 #[test]
 fn files_past_the_batch_limit_are_reported() {
-    let names: Vec<String> = (0..16 * MAX_BATCHES + 1)
-        .map(|n| format!("f{n:03}"))
-        .collect();
+    let names: Vec<String> = (0..MAX_FILES + 1).map(|n| format!("f{n:03}")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
     let dir = recipe(&files);
     let scan = FakeScan::new(Vec::new());
     let report = extended(dir.path(), Report::default(), &scan).expect("scan");
-    assert_eq!(scan.seen.borrow().len(), MAX_BATCHES);
+    assert_eq!(scan.seen.borrow().len(), MAX_FILES);
     assert_eq!(report.findings[0].id, "unread-limit");
     assert!(report.findings[0].message.contains("f128"));
 }
@@ -159,5 +157,22 @@ fn untracked_unreadable_files_are_only_mentioned() {
     assert_eq!(
         report.notices[0].message,
         "1 untracked files not analyzed: old-1.0.tar.gz"
+    );
+}
+
+/// Install-script findings name no file, so each file must be scanned alone or
+/// a finding can be put on a neighbour that holds the same line.
+#[test]
+fn two_files_with_the_same_line_each_get_their_own_finding() {
+    let dir = recipe(&[("a.install", b"npm i"), ("b.install", b"npm i")]);
+    let scan = FakeScan::new(vec![finding("P-X", Severity::Suspicious, "npm", "npm i")]);
+    let report = extended(dir.path(), Report::default(), &scan).expect("scan");
+    let messages: Vec<&str> = report.findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "npm (in recipe file a.install)",
+            "npm (in recipe file b.install)"
+        ]
     );
 }
