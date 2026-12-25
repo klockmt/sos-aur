@@ -1,0 +1,359 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # those variables come from lib.sh
+# The real sos-aur in place of the bash gate. `status`, `events` and the
+# assertions come from lib.sh.
+
+readonly tested=/opt/sos-aur-test/sos-aur
+readonly installed=/usr/bin/sos-aur
+
+# Puts `paru` -> $1 first in PATH.
+use_shim() {
+    "$1" enable >/dev/null 2>&1 || fail "enable failed"
+    export PATH="$HOME/.local/bin:$PATH"
+    export SOSAUR_TEST_EVENTS=$events
+    hash -r
+}
+
+expect_no_session() {
+    ! compgen -G '/tmp/sos-aur-*' >/dev/null || fail "session directory left behind"
+}
+
+expect_checks() {
+    local got
+    got=$(grep -c "^check $1 $2\$" "$events")
+    [[ $got == "$3" ]] || fail "$got $1 checks of $2, expected $3"
+}
+
+# Runs `paru "$@"` on a terminal. Arguments before -- are PROMPT=ANSWER pairs.
+on_terminal() {
+    local answers=()
+    while [[ $1 != -- ]]; do
+        answers+=("$1")
+        shift
+    done
+    shift
+    status=0
+    python "$here/drive.py" "$markers/output" "${answers[@]}" "[Y/n]=y" -- \
+        paru "${paru_flags[@]}" "$@" || status=$?
+    sed 's/^/  | /' "$markers/output"
+    echo "  paru exit status: $status"
+}
+
+expect_asked() {
+    local got
+    got=$(grep -ao "sos-aur: proceed with $1?" "$markers/output" | wc -l)
+    [[ $got == "$2" ]] || fail "asked about $1 $got times, expected $2"
+}
+
+real_reject_before_build() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:dangerous run_paru -S --noconfirm bad good
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_no_marker bad-1.sourced
+    expect_all_gated
+    expect_checks recipe bad 1
+    expect_output 'sos-aur skipped:'
+    expect_output '  bad: dangerous: forced for bad'
+    expect_output 'pacman -Qtdq'
+    expect_version repodep 1-1
+    expect_no_session
+}
+
+real_upgrade() {
+    use_shim "$tested"
+    run_paru -S --noconfirm good bad repopkg
+    expect_status 0
+    expect_no_output 'sos-aur skipped:'
+    publish good 2
+    publish bad 2 repodep
+    sleep 1
+    publish_repo_package repopkg 2
+    reset_evidence
+    SOSAUR_TEST_RECIPE=bad:dangerous run_paru -Syu --noconfirm
+    expect_status 1
+    expect_version good 2-1
+    expect_version bad 1-1
+    expect_version repopkg 2-1
+    expect_no_marker bad-2.sourced
+    expect_output '  bad: dangerous'
+    expect_all_gated
+}
+
+real_reject_after_build() {
+    use_shim "$tested"
+    SOSAUR_TEST_ARCHIVE=bad:dangerous run_paru -S --noconfirm bad good
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_marker bad-1.sourced
+    expect_no_marker bad-1.scriptlet
+    expect_checks archive bad 1
+    expect_output '  bad: dangerous'
+    expect_no_session
+}
+
+real_cached_archive() {
+    use_shim "$tested"
+    SOSAUR_TEST_ARCHIVE=bad:dangerous run_paru -S --noconfirm bad
+    expect_absent bad
+    reset_evidence
+    SOSAUR_TEST_ARCHIVE=bad:dangerous run_paru -S --noconfirm bad good
+    expect_status 1
+    # paru reused the archive: it was refused at the listing, with no build.
+    expect_output 'sos-aur-gate --packagelist'
+    expect_absent bad
+    expect_no_marker bad-1.scriptlet
+    expect_version good 1-1
+    expect_checks archive bad 1
+}
+
+real_prompt_no() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:suspicious on_terminal 'proceed with bad? [y/N]=n' -- -S good bad
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_asked bad 1
+    expect_output 'bad: suspicious: forced for bad, declined'
+}
+
+real_prompt_yes() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:suspicious on_terminal 'proceed with bad? [y/N]=y' -- -S good bad
+    expect_status 0
+    expect_version bad 1-1
+    expect_asked bad 1
+    expect_no_output 'sos-aur skipped:'
+}
+
+# paru adds --noconfirm to its own build call; the user did not, so we ask.
+real_prompt_archive() {
+    use_shim "$tested"
+    SOSAUR_TEST_ARCHIVE=bad:suspicious on_terminal 'proceed with bad? [y/N]=y' -- -S bad
+    expect_status 0
+    expect_version bad 1-1
+    expect_asked bad 1
+}
+
+real_noconfirm() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE='bad:suspicious good:notice' on_terminal -- -S --noconfirm good bad
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_asked bad 0
+    expect_output 'good: note: forced for good'
+    expect_output 'not asked because of --noconfirm'
+}
+
+# No controlling terminal. The piped answers are for paru's own questions.
+without_terminal() {
+    status=0
+    printf 'y\ny\n' | setsid --wait paru "${paru_flags[@]}" "$@" \
+        >"$markers/output" 2>&1 || status=$?
+    sed 's/^/  | /' "$markers/output"
+}
+
+real_no_terminal() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:suspicious without_terminal -S good bad
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_output 'bad: suspicious: forced for bad, no terminal to ask on'
+}
+
+# A check that fails is suspicious, so without a terminal it is skipped.
+real_check_error() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:error without_terminal -S bad
+    expect_status 1
+    expect_absent bad
+    expect_no_marker bad-1.sourced
+    expect_output 'the forced check failed, no terminal to ask on'
+}
+
+real_failfast() {
+    use_shim "$tested"
+    printf '[options]\nFailFast\n' >/tmp/paru.conf
+    export SOSAUR_TEST_RECIPE=bad:dangerous
+    PARU_CONF=/tmp/paru.conf run_paru -S --noconfirm bad good
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    sudo pacman -R --noconfirm good >/dev/null
+    # Asked for on the command line, it is the user's choice.
+    run_paru -S --noconfirm --rebuild --failfast bad good
+    expect_status 1
+    expect_absent good
+}
+
+expect_refused() {
+    expect_status 1
+    expect_output "$1"
+    [[ ! -s $events ]] || fail "something ran: $(<"$events")"
+    expect_absent good
+}
+
+real_chroot_refused() {
+    use_shim "$tested"
+    local conf=$HOME/.config/paru/paru.conf
+    mkdir -p "${conf%/*}" /tmp/xdg/paru
+    printf '[options]\nChroot\n' >/tmp/chroot.conf
+    printf '[options]\nInclude = /tmp/chroot.conf\n' >"$conf"
+    run_paru -S --noconfirm good
+    expect_refused 'Chroot mode is on'
+    # Queries are left to paru, which itself objects without devtools.
+    expect_same_as_paru -Q pacman
+    rm "$conf"
+    PARU_CONF=/tmp/chroot.conf run_paru good
+    expect_refused 'Chroot mode is on'
+    cp /tmp/chroot.conf /tmp/xdg/paru/paru.conf
+    XDG_CONFIG_HOME=/tmp/xdg run_paru -Syu --noconfirm
+    expect_refused 'Chroot mode is on'
+    sudo cp /tmp/chroot.conf /etc/paru.conf
+    run_paru -S --noconfirm good
+    expect_refused 'Chroot mode is on'
+    sudo rm /etc/paru.conf
+    run_paru --chroot -S --noconfirm good
+    expect_refused 'Chroot mode is on'
+}
+
+real_makepkg_refused() {
+    use_shim "$tested"
+    run_paru --makepkg /usr/bin/makepkg -S --noconfirm good
+    expect_refused '--makepkg conflicts with the gate'
+    printf '[bin]\nMakepkg = /tmp/other\n' >/tmp/paru.conf
+    PARU_CONF=/tmp/paru.conf run_paru -S --noconfirm good
+    expect_refused 'Makepkg = /tmp/other in paru.conf conflicts'
+}
+
+# Same output and status as /usr/bin/paru, extra flags and all.
+expect_same_as_paru() {
+    local plain shim plain_status=0 shim_status=0
+    plain=$(/usr/bin/paru "$@" 2>&1 </dev/null) || plain_status=$?
+    shim=$(paru "$@" 2>&1 </dev/null) || shim_status=$?
+    [[ $plain == "$shim" && $plain_status == "$shim_status" ]] ||
+        fail "paru $*: status $shim_status, plain $plain_status, output: $shim"
+    echo "  same: paru $* (status $shim_status)"
+}
+
+real_passthrough() {
+    use_shim "$tested"
+    run_paru -S --noconfirm good
+    local url=${paru_flags[1]} words
+    for words in -Q '-Qi good' -Qu '-Ss good' '-Si good' -Sl '-T pacman' -Dk \
+        '-Fl repodep' -Pg -Pc '-R nothing' -Lq --version -V --help -h \
+        '-Q --help' '-S --help' --noconfirm --nosuchflag; do
+        # shellcheck disable=SC2086 # split into words on purpose
+        expect_same_as_paru $words
+    done
+    # No arguments at all means -Syu.
+    expect_same_as_paru
+    expect_same_as_paru --aururl "$url" -Si good
+    expect_same_as_paru --aururl "$url" -Qua
+    mkdir /tmp/get && cd /tmp/get || return
+    run_paru -G good
+    expect_status 0
+    [[ -e good/PKGBUILD ]] || fail "-G did not fetch"
+    expect_no_session
+}
+
+# Other links to us and a wrapper script that calls `paru` again.
+real_recursion() {
+    use_shim "$installed"
+    mkdir -p /tmp/links /tmp/more /tmp/wrapper
+    ln -s "$HOME/.local/bin/paru" /tmp/links/paru
+    ln -s "$installed" /tmp/more/paru
+    printf '#!/bin/sh\nexec paru "$@"\n' >/tmp/wrapper/paru
+    chmod +x /tmp/wrapper/paru
+    export PATH="$HOME/.local/bin:/tmp/links:/tmp/more:/tmp/wrapper:$PATH"
+    status=0
+    timeout 60 paru --version >"$markers/output" 2>&1 || status=$?
+    expect_status 0
+    expect_output 'paru v2.2.1'
+    run_paru -S --noconfirm good
+    expect_status 0
+    expect_version good 1-1
+}
+
+real_enable() {
+    local link=$HOME/.local/bin/paru
+    DRY_RUN=1 "$installed" enable >"$markers/output"
+    expect_output 'would link'
+    [[ ! -e $link ]] || fail "dry run created the link"
+    "$installed" enable >"$markers/output"
+    expect_output 'is not in PATH'
+    [[ $(readlink "$link") == "$installed" ]] || fail "link points to $(readlink "$link")"
+    PATH="/usr/bin:$HOME/.local/bin" "$installed" enable >"$markers/output"
+    expect_output '/usr/bin/paru comes before'
+    "$installed" disable >"$markers/output"
+    "$installed" disable >"$markers/output"
+    expect_output 'already disabled'
+    printf 'mine\n' >"$link"
+    ! "$installed" enable >"$markers/output" 2>&1 || fail "overwrote a foreign file"
+    ! "$installed" disable >"$markers/output" 2>&1 || fail "removed a foreign file"
+    [[ $(<"$link") == mine ]] || fail "foreign file changed"
+}
+
+# The release binary: clean packages pass, a lying .SRCINFO does not, and the
+# test variables are ignored.
+real_release() {
+    use_shim "$installed"
+    python "$here/aur.py" rename-base bad firefox
+    SOSAUR_TEST_RECIPE=good:dangerous run_paru -S --noconfirm good bad
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_output '.SRCINFO does not name the package base bad'
+    expect_no_session
+}
+
+# With a local repository the archives land in the repository directory.
+real_local_repo() {
+    use_shim "$tested"
+    mkdir /tmp/aurrepo
+    repo-add -q /tmp/aurrepo/aurrepo.db.tar.gz >/dev/null 2>&1
+    printf '%s\n' '[aurrepo]' 'SigLevel = Never' 'Server = file:///tmp/aurrepo' |
+        sudo tee -a /etc/pacman.conf >/dev/null
+    sudo pacman -Sy >/dev/null
+    SOSAUR_TEST_ARCHIVE=bad:dangerous run_paru --localrepo -S --noconfirm bad good
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    reset_evidence
+    SOSAUR_TEST_ARCHIVE=bad:dangerous run_paru --localrepo -S --noconfirm bad
+    expect_status 1
+    expect_absent bad
+    expect_no_marker bad-1.scriptlet
+}
+
+real_interrupt() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:suspicious on_terminal $'proceed with bad? [y/N]=\x03' -- -S bad
+    expect_status 130
+    expect_absent bad
+    expect_no_marker bad-1.sourced
+    expect_no_session
+}
+
+# SIGTERM to the shim alone must end paru too.
+real_terminate() {
+    use_shim "$tested"
+    SOSAUR_TEST_RECIPE=bad:suspicious python "$here/drive.py" "$markers/output" -- \
+        paru "${paru_flags[@]}" -S bad &
+    local driver=$!
+    for _ in $(seq 100); do
+        grep -qa 'proceed with bad' "$markers/output" 2>/dev/null && break
+        sleep 0.2
+    done
+    pkill -TERM -xf 'paru --aururl .*' || fail "no shim to signal"
+    status=0
+    wait "$driver" || status=$?
+    [[ $status != 0 && $status != 124 ]] || fail "driver status $status"
+    sleep 1
+    ! pgrep -x paru >/dev/null || fail "paru survived"
+    expect_no_session
+}

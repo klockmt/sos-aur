@@ -4,10 +4,14 @@ use crate::checks::Checks;
 use crate::srcinfo::SrcinfoName;
 
 pub fn checks() -> Checks {
-    Checks {
+    #[allow(unused_mut, clippy::let_and_return)]
+    let mut checks = Checks {
         recipe: vec![Box::new(SrcinfoName)],
         archive: Vec::new(),
-    }
+    };
+    #[cfg(feature = "test-checks")]
+    crate::test_checks::add(&mut checks);
+    checks
 }
 
 #[cfg(test)]

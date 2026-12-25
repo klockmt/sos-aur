@@ -8,5 +8,11 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --quiet
 cargo test --locked --quiet --all-features
-shellcheck -x check.sh tests/container/{run,gate,scenarios,lib}.sh
+shellcheck -x check.sh tests/container/{run,gate,scenarios,lib,real}.sh
+# The release binary must not know how to force a verdict.
+cargo build --locked --release --quiet
+if grep -qa SOSAUR_TEST target/release/sos-aur; then
+    echo "release binary contains the test checks" >&2
+    exit 1
+fi
 tests/container/run.sh

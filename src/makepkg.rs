@@ -22,6 +22,9 @@ impl SystemMakepkg {
         let mut command = Command::new("makepkg");
         // Recipe code has no business knowing where the decisions are kept.
         command.args(args).env_remove(session::VARIABLE);
+        // Lets a test PKGBUILD tell whether it was loaded through the gate.
+        #[cfg(feature = "test-checks")]
+        command.env("SOSAUR_GATE", "1");
         command
     }
 }

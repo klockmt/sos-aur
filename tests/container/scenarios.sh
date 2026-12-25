@@ -230,6 +230,9 @@ failfast_overridden() {
     expect_absent bad
 }
 
+# shellcheck source=tests/container/real.sh
+source /tests/real.sh
+
 setup >/dev/null || exit 2
 "$@"
 ((failures == 0))

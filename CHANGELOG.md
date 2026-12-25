@@ -21,3 +21,5 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   makepkg is configured. An explicit `--failfast` still applies.
 - `sos-aur enable` and `disable` create and remove the `paru` link in
   `~/.local/bin`, warn when it would not be reached, and accept `DRY_RUN=1`.
+- Container tests of the real program with paru; verdicts are forced only in a
+  build with the `test-checks` feature.

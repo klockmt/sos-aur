@@ -17,6 +17,8 @@ pub mod srcinfo;
 pub mod summary;
 pub mod supervise;
 pub mod terminal;
+#[cfg(feature = "test-checks")]
+mod test_checks;
 pub mod verdict;
 
 #[cfg(test)]

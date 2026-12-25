@@ -12,6 +12,11 @@ readonly scenarios=(
     dependent_fresh dependent_upgrade_unversioned dependent_upgrade_versioned
     tty_prompt_interactive tty_prompt_accept tty_prompt_noconfirm
     tty_prompt_captured_call no_terminal failfast_aborts failfast_overridden
+    real_reject_before_build real_upgrade real_reject_after_build
+    real_cached_archive real_prompt_no real_prompt_yes real_prompt_archive
+    real_noconfirm real_no_terminal real_check_error real_failfast
+    real_chroot_refused real_makepkg_refused real_passthrough real_recursion
+    real_enable real_release real_local_repo real_interrupt real_terminate
 )
 
 run() {
@@ -47,7 +52,7 @@ run_scenario() {
 main() {
     local selected=("$@") name failed=0
     ((${#selected[@]})) || selected=("${scenarios[@]}")
-    run podman build -q -t "$image" "$here"
+    run podman build -q -t "$image" -f "$here/Containerfile" "$here/../.."
     run podman run --rm "$image" paru --version
     for name in "${selected[@]}"; do
         run_scenario "$name" || failed=$((failed + 1))

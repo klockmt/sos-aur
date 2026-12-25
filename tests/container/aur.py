@@ -1,6 +1,7 @@
 """Loopback stand-in for the AUR: RPC v5 `info` and dumb-HTTP git repos.
 
 aur.py publish NAME VERSION [DEPENDS...]
+aur.py rename-base NAME BASE
 aur.py serve
 """
 
@@ -65,6 +66,17 @@ def commit_recipe(name, version, depends):
     write_recipe(work, name, version, depends)
     git(work, "add", "-A")
     git(work, "commit", "-q", "-m", version)
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
+def rename_base(name, base):
+    """Publishes a .SRCINFO that claims to be another package base."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    srcinfo_file = work / ".SRCINFO"
+    text = srcinfo_file.read_text().replace(f"pkgbase = {name}\n", f"pkgbase = {base}\n")
+    srcinfo_file.write_text(text)
+    git(work, "commit", "-q", "-a", "-m", base)
     git(work, "push", "-q", str(bare), "master")
     git(bare, "update-server-info")
 
@@ -134,5 +146,7 @@ if __name__ == "__main__":
     command, *args = sys.argv[1:]
     if command == "publish":
         publish(args[0], args[1], args[2:])
+    elif command == "rename-base":
+        rename_base(*args)
     else:
         serve()
