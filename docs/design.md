@@ -28,8 +28,14 @@ finished features.
   never clean.
 - `allow` covers one exact recipe digest. A changed recipe blocks again.
 - An answered question is not asked again while the finding is unchanged.
-- A rejected package stays out together with whatever depends on it. The rest
-  of the upgrade continues, and the skipped packages are listed at the end.
+- Rejection is per package base. The rest of the upgrade continues, and the shim
+  lists what was skipped and why at the end, because paru's own message names
+  only the failed step.
+- A package depending on a rejected one stays out too, unless an installed older
+  version already satisfies the dependency.
+- Repository dependencies of a rejected package are already installed when the
+  gate runs. The summary says how to remove orphans; nothing is removed for the
+  user.
 
 ## Gate
 
@@ -38,13 +44,20 @@ paru calls makepkg several times per package (`--verifysource`, `--nobuild`,
 the gate decides before the first call.
 
 1. Before any real makepkg call: recipe checks. Rejected: exit non-zero. paru
-   then fails that package only and continues (its `FailFast` is off by
-   default).
-2. After the real build, or when paru reuses an already built archive: inspect
-   the archives. Rejected: exit non-zero, so paru never installs them.
+   then fails that package only and continues. The shim passes `--nofailfast`,
+   because `FailFast` in `paru.conf` would stop the other packages.
+2. After the real build, and at `--packagelist` when any listed archive already
+   exists: inspect every listed archive that exists. paru skips the build call
+   for a cached archive, so checking only after the build is bypassed on the
+   second try. Rejected: exit non-zero, so paru never installs them.
 
-stdout belongs to makepkg, because paru parses it. The gate writes only to
-stderr and `/dev/tty`.
+stdout belongs to makepkg, because paru parses it. paru also hides the gate's
+stderr on `--packagelist`, so notices and questions go to `/dev/tty`.
+
+paru adds `--noconfirm` to its own build call, so the gate cannot tell whether
+the user asked for it. The shim passes that to the gate.
+
+Evidence: [interception.md](interception.md).
 
 paru's `Chroot` mode does not use `--makepkg`: refuse to continue and say why.
 
