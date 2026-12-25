@@ -12,6 +12,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   package are escaped before printing.
 - `sos-aur allow <package>` shows what the last block found and lets exactly
   that through for the same recipe.
+- `sos-aur check <package>` runs the recipe checks on a fresh clone, without
+  makepkg: exit 0 clean, 1 suspicious or dangerous, 2 error.
 - `sos-aur --help`.
 - Private per-run state and a summary of skipped packages with their reasons.
 - Detection of `Chroot` and `Makepkg` settings in paru's arguments and in

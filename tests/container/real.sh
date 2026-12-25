@@ -618,3 +618,61 @@ real_block_archive_then_allow() {
     expect_status 0
     expect_version bad 1-1
 }
+
+expect_nothing_installed_or_built() {
+    expect_absent good
+    expect_no_marker good-1.sourced
+    [[ ! -e $HOME/.cache/paru/clone/good ]] || fail "paru's clone was touched"
+    ! compgen -G '/tmp/sos-aur-*' >/dev/null || fail "temporary clone left behind"
+}
+
+real_check_command() {
+    use_shim "$tested"
+    use_mock_conf
+    local mode code
+    for mode in ok:0 suspicious:1 malicious:1 broken:1; do
+        code=${mode#*:}
+        FAKE_TRAUR=good:${mode%:*} run_sos check good
+        expect_status "$code"
+    done
+    expect_output 'the traur check failed'
+    expect_nothing_installed_or_built
+    FAKE_TRAUR=good:malicious run_sos check good
+    expect_output 'sos-aur allow good'
+    run_sos allow good
+    expect_status 0
+    run_sos check absent-from-the-aur
+    expect_status 2
+    expect_output 'is not a package in the AUR'
+    run_sos check
+    expect_status 2
+    run_sos --help
+    expect_status 0
+    expect_output 'exit 0 clean, 1 suspicious or dangerous, 2 error'
+    printf '[options]\nAurUrl = http://127.0.0.1:1/\n' >"$HOME/.config/paru/paru.conf"
+    run_sos check good
+    expect_status 2
+    expect_output 'http://127.0.0.1:1/rpc'
+    printf '[options]\nAurUrl = http://aur.invalid/\n' >"$HOME/.config/paru/paru.conf"
+    run_sos check good
+    expect_status 2
+    expect_output 'expected https'
+}
+
+real_hostile_names() {
+    use_shim "$tested"
+    use_mock_conf
+    local name
+    for name in --upload-pack=touch -oProxyCommand=id ../../etc/passwd .. a/b 'a b' \
+        'x;touch /tmp/markers/hit' $'x\e[2J' 'x&arg[]=good'; do
+        for command in check allow; do
+            run_sos "$command" "$name"
+            [[ $status == [12] ]] || fail "$command $name exit $status"
+            expect_output 'is not a package name'
+        done
+        ! grep -q $'\e' "$markers/output" || fail "raw escape printed"
+    done
+    expect_no_marker hit
+    [[ ! -s $events ]] || fail "a check ran: $(<"$events")"
+    [[ ! -e $HOME/.local/state/sos-aur ]] || fail "something was recorded"
+}

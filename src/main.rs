@@ -10,12 +10,15 @@ use std::process::{ExitCode, ExitStatus};
 use sos_aur::allow_command;
 use sos_aur::aur_urls::{self, AurSettings, AurUrls};
 use sos_aur::builtin::{self, Outside};
+use sos_aur::check_command::{self, Checked};
 use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
+use sos_aur::sanitize::printable;
 use sos_aur::session::{self, Session};
 use sos_aur::shim;
 use sos_aur::terminal::{Terminal, Tty};
+use sos_aur::verdict::Verdict;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Role {
@@ -98,6 +101,8 @@ const HELP: &str = "Checks AUR packages that paru builds and installs.
 
   sos-aur enable           typing `paru` runs the checks (DRY_RUN=1 to preview)
   sos-aur disable          remove that link
+  sos-aur check <package>  check the AUR recipe without building anything
+                           exit 0 clean, 1 suspicious or dangerous, 2 error
   sos-aur allow <package>  let through what the last block of <package> showed,
                            for that exact recipe";
 
@@ -107,6 +112,7 @@ fn run_command(args: &[OsString]) -> ExitCode {
         [Some("enable")] => with_setup(|setup| setup.enable()),
         [Some("disable")] => with_setup(|setup| setup.disable()),
         [Some("allow"), Some(name)] => run_allow(name),
+        [Some("check"), Some(name)] => return show_checked(run_check(name)),
         [Some("--help" | "-h" | "help")] => Ok(vec![HELP.into()]),
         _ => {
             eprintln!("sos-aur: got {args:?}, expected a command:\n{HELP}");
@@ -114,6 +120,33 @@ fn run_command(args: &[OsString]) -> ExitCode {
         }
     };
     show(outcome)
+}
+
+fn run_check(name: &str) -> Result<Checked, String> {
+    let (urls, outside) = from_config()?;
+    let checks = builtin::checks(&outside);
+    check_command::check(name, &urls.git, &outside, &checks)
+}
+
+/// The exit codes of `check`, as `--help` lists them.
+fn check_exit(verdict: Verdict) -> u8 {
+    match verdict {
+        Verdict::Clean => 0,
+        Verdict::Suspicious | Verdict::Dangerous => 1,
+    }
+}
+
+fn show_checked(outcome: Result<Checked, String>) -> ExitCode {
+    match outcome {
+        Ok(checked) => {
+            checked.lines.iter().for_each(|line| println!("{line}"));
+            ExitCode::from(check_exit(checked.verdict))
+        }
+        Err(message) => {
+            eprintln!("sos-aur: {}", printable(&message));
+            ExitCode::from(2)
+        }
+    }
 }
 
 /// The AUR in paru.conf, and what the checks use with it.
@@ -135,7 +168,7 @@ fn show(outcome: Result<Vec<String>, String>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("sos-aur: {message}");
+            eprintln!("sos-aur: {}", printable(&message));
             ExitCode::FAILURE
         }
     }
@@ -164,6 +197,13 @@ fn with_setup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_exits_by_verdict() {
+        assert_eq!(check_exit(Verdict::Clean), 0);
+        assert_eq!(check_exit(Verdict::Suspicious), 1);
+        assert_eq!(check_exit(Verdict::Dangerous), 1);
+    }
 
     #[test]
     fn the_program_name_picks_the_role() {
