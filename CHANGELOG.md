@@ -8,3 +8,5 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Verdict model (clean, suspicious, dangerous) and the two check stages, recipe
   and archive. A check that fails counts as suspicious.
+- Questions on the terminal, default no. Control and direction characters from a
+  package are escaped before printing.
