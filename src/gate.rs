@@ -6,12 +6,14 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use crate::approval;
 use crate::checks::{Checks, Recipe};
 use crate::judge::judge;
 use crate::listing;
 use crate::makepkg::Makepkg;
 use crate::sanitize::printable;
 use crate::session::{Decision, Session};
+use crate::store::Records;
 use crate::terminal::Terminal;
 use crate::verdict::Report;
 
@@ -20,6 +22,7 @@ const REJECTED: i32 = 1;
 pub struct Gate<'a> {
     pub session: &'a Session,
     pub checks: &'a Checks,
+    pub records: &'a dyn Records,
     pub terminal: &'a mut dyn Terminal,
     pub makepkg: &'a mut dyn Makepkg,
 }
@@ -70,6 +73,9 @@ impl Gate<'_> {
             clone_dir: package.dir,
             package_base: package.base,
         });
+        if let Some(maintainer) = &report.maintainer {
+            self.session.record_maintainer(package.dir, maintainer)?;
+        }
         self.settle(package, &report)
     }
 
@@ -137,7 +143,29 @@ impl Gate<'_> {
             return Ok(true);
         }
         let report = self.checks.archive_report(archives);
-        self.settle(package, &report)
+        let admitted = self.settle(package, &report)?;
+        if admitted {
+            self.remember_admission(package)?;
+        }
+        Ok(admitted)
+    }
+
+    /// paru installs after this, so the package counts as approved.
+    fn remember_admission(&mut self, package: &Package<'_>) -> io::Result<()> {
+        let Some(maintainer) = self.session.maintainer(package.dir)? else {
+            return Ok(());
+        };
+        if let Err(why) = approval::admitted(self.records, package.base, maintainer) {
+            self.not_remembered(&why);
+        }
+        Ok(())
+    }
+
+    /// Only costs a repeated question, so the package still goes on.
+    fn not_remembered(&mut self, why: &str) {
+        let why = printable(why);
+        self.terminal
+            .tell(&format!("sos-aur: could not remember this: {why}"));
     }
 
     fn fail(&mut self, package: &Package<'_>, error: &io::Error) -> i32 {

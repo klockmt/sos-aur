@@ -89,7 +89,7 @@ fn compare(declared: Option<&str>, cloned: &str) -> Report {
     };
     Report {
         findings: vec![finding],
-        notices: Vec::new(),
+        ..Report::default()
     }
 }
 

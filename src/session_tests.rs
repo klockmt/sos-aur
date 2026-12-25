@@ -105,3 +105,22 @@ fn skips_accumulate_and_cannot_forge_lines() {
     assert_eq!(skips[0].reason, "one\\u{a}fake\\u{9}line");
     assert_eq!(skips[1].package_base, "worse");
 }
+
+#[test]
+fn keeps_the_aur_urls_and_pending_maintainers() {
+    let (dir, session) = started(false);
+    assert!(session.aur().is_err(), "the shim did not say");
+    let urls = AurUrls {
+        git: "https://g".into(),
+        rpc: "https://r?a=1".into(),
+    };
+    session.record_aur(&urls).expect("write");
+    assert_eq!(session.aur().expect("read"), urls);
+    fs::write(dir.path().join("aur"), "one line").expect("write");
+    assert!(session.aur().is_err());
+    let clone = Path::new("/clone/good");
+    assert_eq!(session.maintainer(clone).expect("read"), None);
+    session.record_maintainer(clone, "someone").expect("write");
+    let found = session.maintainer(clone).expect("read");
+    assert_eq!(found.as_deref(), Some("someone"));
+}

@@ -8,13 +8,16 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
 use std::rc::Rc;
 
+use sos_aur::aur_rpc::AurRpc;
+use sos_aur::builtin::{self, Outside};
 use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
-use sos_aur::runner::SystemRunner;
+use sos_aur::runner::{Runner, SystemRunner};
 use sos_aur::session::{self, Session};
+use sos_aur::shim;
+use sos_aur::store::{self, FileRecords};
 use sos_aur::terminal::{Terminal, Tty};
-use sos_aur::{builtin, shim};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Role {
@@ -64,7 +67,7 @@ fn pass_on(status: ExitStatus) -> ExitCode {
 
 fn run_gate(args: &[OsString]) -> ExitCode {
     let mut terminal = Tty::default();
-    let (session, dir) = match gate_context() {
+    let (session, dir, outside) = match gate_context() {
         Ok(found) => found,
         Err(error) => {
             terminal.tell(&format!("sos-aur: no usable session, rejected: {error}"));
@@ -73,7 +76,8 @@ fn run_gate(args: &[OsString]) -> ExitCode {
     };
     let mut gate = Gate {
         session: &session,
-        checks: &builtin::checks(Rc::new(SystemRunner::from_env())),
+        checks: &builtin::checks(&outside),
+        records: outside.records.as_ref(),
         terminal: &mut terminal,
         makepkg: &mut SystemMakepkg,
     };
@@ -81,11 +85,25 @@ fn run_gate(args: &[OsString]) -> ExitCode {
     ExitCode::from(u8::try_from(status).unwrap_or(1))
 }
 
-/// The run's session and the clone directory paru called us in.
-fn gate_context() -> io::Result<(Session, PathBuf)> {
+/// The run's session, the clone directory paru called us in, and what the
+/// checks use.
+fn gate_context() -> io::Result<(Session, PathBuf, Outside)> {
     let root = env::var_os(session::VARIABLE)
         .ok_or_else(|| io::Error::other(format!("{} is not set", session::VARIABLE)))?;
-    Ok((Session::open(Path::new(&root))?, env::current_dir()?))
+    let session = Session::open(Path::new(&root))?;
+    let outside = outside(session.aur()?.rpc)?;
+    Ok((session, env::current_dir()?, outside))
+}
+
+fn outside(rpc_url: String) -> io::Result<Outside> {
+    let state = store::state_dir(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))
+        .map_err(io::Error::other)?;
+    let runner: Rc<dyn Runner> = Rc::new(SystemRunner::from_env());
+    Ok(Outside {
+        rpc: Rc::new(AurRpc::new(runner.clone(), rpc_url)),
+        records: Rc::new(FileRecords::new(state)),
+        runner,
+    })
 }
 
 fn run_command(args: &[OsString]) -> ExitCode {

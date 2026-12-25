@@ -6,6 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+use crate::aur_urls::{self, AurUrls};
 use crate::paru_args::{self, Invocation};
 use crate::paru_conf::{self, ParuConf, Sources};
 use crate::private_dir::PrivateDir;
@@ -27,13 +28,18 @@ pub fn run(args: &[OsString]) -> Result<ExitStatus, String> {
     let paru = real_paru::find(&search_path, &own)
         .ok_or_else(|| format!("no paru program in PATH {search_path:?}"))?;
     let invocation = paru_args::read(args);
+    // Without a build the gate is not called, and a broken paru.conf is paru's
+    // to report.
+    let mut urls = None;
     if invocation.may_build {
-        refuse_bypass(&invocation, &load_conf()?)?;
+        let conf = load_conf()?;
+        refuse_bypass(&invocation, &conf)?;
+        urls = Some(aur_urls::resolve(&invocation.aur, &conf.aur));
     }
-    run_gated(&paru, &own, args, invocation.no_confirm)
+    run_gated(&paru, &own, args, invocation.no_confirm, urls)
 }
 
-fn load_conf() -> Result<ParuConf, String> {
+pub fn load_conf() -> Result<ParuConf, String> {
     let variable = |name: &str| env::var(name).ok();
     paru_conf::load(&Sources {
         system: Path::new("/etc/paru.conf"),
@@ -73,11 +79,15 @@ fn run_gated(
     own: &Path,
     args: &[OsString],
     no_confirm: bool,
+    urls: Option<AurUrls>,
 ) -> Result<ExitStatus, String> {
     let failed = |error: std::io::Error| format!("cannot run {}: {error}", paru.display());
     let dir =
         PrivateDir::create(&session_parent(env::var_os("XDG_RUNTIME_DIR"))).map_err(failed)?;
     let session = Session::start(dir.path(), no_confirm).map_err(failed)?;
+    if let Some(urls) = urls {
+        session.record_aur(&urls).map_err(failed)?;
+    }
     let gate = dir.path().join(GATE_NAME);
     symlink(own, &gate).map_err(failed)?;
     let mut command = Command::new(paru);

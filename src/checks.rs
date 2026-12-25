@@ -81,7 +81,7 @@ fn failed(name: &str, error: &CheckError) -> Report {
     };
     Report {
         findings: vec![finding],
-        notices: Vec::new(),
+        ..Report::default()
     }
 }
 
@@ -138,7 +138,7 @@ mod tests {
                 detail: None,
                 rememberable: true,
             }],
-            notices: Vec::new(),
+            ..Report::default()
         };
         let checks = Checks {
             recipe: Vec::new(),

@@ -1,5 +1,9 @@
 //! Checks AUR packages that paru builds and installs.
 
+pub mod approval;
+pub mod aur_info;
+pub mod aur_rpc;
+pub mod aur_urls;
 pub mod builtin;
 pub mod checks;
 pub mod digest;

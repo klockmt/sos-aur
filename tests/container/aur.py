@@ -3,6 +3,7 @@
 aur.py publish NAME VERSION [DEPENDS...]
 aur.py rename-base NAME BASE
 aur.py append NAME LINE
+aur.py set NAME FIELD JSON
 aur.py serve
 """
 
@@ -92,6 +93,13 @@ def append(name, line):
     git(bare, "update-server-info")
 
 
+def set_field(name, field, value):
+    """Changes what the RPC says about a published package."""
+    catalog = json.loads(CATALOG.read_text())
+    catalog[name][field] = json.loads(value)
+    CATALOG.write_text(json.dumps(catalog))
+
+
 def rpc_entry(number, name, version, depends):
     return {
         "ID": number, "Name": name, "PackageBaseID": number, "PackageBase": name,
@@ -125,6 +133,9 @@ def rpc_reply(query):
 class AurHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
+        # Lets the RPC fail for sos-aur alone, while paru still resolves.
+        if (ROOT / "down").exists() and self.headers["User-Agent"] == "sos-aur":
+            return self.send_error(503)
         if url.path.startswith("/rpc"):
             return self.send_json(rpc_reply(url.query))
         return super().do_GET()
@@ -159,6 +170,8 @@ if __name__ == "__main__":
         publish(args[0], args[1], args[2:])
     elif command == "append":
         append(*args)
+    elif command == "set":
+        set_field(*args)
     elif command == "rename-base":
         rename_base(*args)
     else:

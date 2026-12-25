@@ -24,6 +24,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Before the build, `traur scan --dir` reads the recipe: `Malicious` is
   dangerous; `Sketchy`, `Suspicious`, `Dangerous` and `Unknown` are suspicious.
   traur's own ignore and allow settings are not applied.
+- The AUR RPC is asked through `curl`, at the URL paru uses, over HTTPS only
+  (plain HTTP to this machine). A changed or missing maintainer and a package
+  it does not know are suspicious; an update under 24 hours old is a note.
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.
 - Container scenarios run in parallel, `JOBS` at a time.

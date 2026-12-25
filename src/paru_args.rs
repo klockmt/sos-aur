@@ -3,6 +3,8 @@
 
 use std::ffi::OsString;
 
+use crate::aur_urls::AurSettings;
+
 /// Operations that never run makepkg on a package.
 const INERT: &[&str] = &[
     "help",
@@ -30,6 +32,8 @@ pub struct Invocation {
     pub own_makepkg: bool,
     /// `--chroot` or `--nochroot`; `None` leaves paru.conf in charge.
     pub chroot: Option<bool>,
+    /// `--aururl` and `--aurrpcurl`.
+    pub aur: AurSettings,
 }
 
 #[derive(Default)]
@@ -43,12 +47,17 @@ struct Operation {
 pub fn read(args: &[OsString]) -> Invocation {
     let mut invocation = Invocation::default();
     let mut operation = Operation::default();
-    for arg in args {
-        let arg = arg.to_string_lossy();
+    let mut args = args.iter().map(|arg| arg.to_string_lossy());
+    while let Some(arg) = args.next() {
         if arg == "--" {
             break;
         }
-        if let Some(long) = arg.strip_prefix("--") {
+        if let Some(url) = url_option(&arg, &mut invocation.aur) {
+            *url = arg.split_once('=').map_or_else(
+                || args.next().map(|value| value.into_owned()),
+                |(_, value)| Some(value.to_string()),
+            );
+        } else if let Some(long) = arg.strip_prefix("--") {
             read_long(long, &mut invocation, &mut operation);
         } else if let Some(cluster) = arg.strip_prefix('-') {
             read_short(cluster, &mut operation);
@@ -57,6 +66,15 @@ pub fn read(args: &[OsString]) -> Invocation {
     let lookup_only = operation.sync && operation.lookup && !operation.upgrade;
     invocation.may_build = !operation.inert && !lookup_only;
     invocation
+}
+
+/// Where the value of a URL option goes, when `arg` is one.
+fn url_option<'a>(arg: &str, aur: &'a mut AurSettings) -> Option<&'a mut Option<String>> {
+    match arg.split_once('=').map_or(arg, |(name, _)| name) {
+        "--aururl" => Some(&mut aur.git),
+        "--aurrpcurl" => Some(&mut aur.rpc),
+        _ => None,
+    }
 }
 
 fn read_long(long: &str, invocation: &mut Invocation, operation: &mut Operation) {
@@ -150,6 +168,15 @@ mod tests {
         assert_eq!(read_words("--chroot=/x --nochroot").chroot, Some(false));
         assert_eq!(read_words("--nochroot --chroot").chroot, Some(true));
         assert_eq!(read_words("-S a").chroot, None);
+    }
+
+    #[test]
+    fn takes_the_aur_urls_in_both_spellings() {
+        let found = read_words("-S --aururl https://a x --aurrpcurl=https://r?k=1").aur;
+        assert_eq!(found.git.as_deref(), Some("https://a"));
+        assert_eq!(found.rpc.as_deref(), Some("https://r?k=1"));
+        assert_eq!(read_words("-S -- --aururl x").aur, AurSettings::default());
+        assert_eq!(read_words("--aururl").aur.git, None);
     }
 
     #[test]

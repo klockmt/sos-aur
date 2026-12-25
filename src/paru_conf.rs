@@ -1,10 +1,12 @@
-//! The two paru.conf settings that would get a build past the gate, found the
-//! way paru finds them: PARU_CONF alone, or /etc then the user file, with
+//! The paru.conf settings we care about (those that would get a build past the
+//! gate, and the AUR in use), found the way paru finds them: PARU_CONF alone, or /etc then the user file, with
 //! Include followed. Anything that cannot be followed is an error.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use crate::aur_urls::AurSettings;
 
 const MAX_INCLUDE_DEPTH: usize = 16;
 
@@ -13,6 +15,8 @@ pub struct ParuConf {
     pub chroot: bool,
     /// `Makepkg` from `[bin]`.
     pub makepkg: Option<String>,
+    /// `AurUrl` and `AurRpcUrl`.
+    pub aur: AurSettings,
 }
 
 /// Where paru looks, taken from the process environment.
@@ -110,6 +114,8 @@ impl Reader<'_> {
             (_, "Include", Some(value)) => self.include(value, depth)?,
             ("options", "Chroot", _) => self.conf.chroot = true,
             ("options", "NoChroot", _) => self.conf.chroot = false,
+            ("options", "AurUrl", Some(value)) => self.conf.aur.git = Some(value.into()),
+            ("options", "AurRpcUrl", Some(value)) => self.conf.aur.rpc = Some(value.into()),
             ("bin", "Makepkg", Some(value)) => {
                 self.conf.makepkg = Some(expand(value, self.sources.variable)?);
             }

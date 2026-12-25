@@ -44,6 +44,8 @@ pub struct Notice {
 pub struct Report {
     pub findings: Vec<Finding>,
     pub notices: Vec<Notice>,
+    /// The AUR maintainer seen, to remember once the package is admitted.
+    pub maintainer: Option<String>,
 }
 
 impl Report {
@@ -60,6 +62,7 @@ impl Report {
     pub fn merge(&mut self, other: Report) {
         self.findings.extend(other.findings);
         self.notices.extend(other.notices);
+        self.maintainer = other.maintainer.or(self.maintainer.take());
     }
 }
 
@@ -77,7 +80,7 @@ mod tests {
         };
         Report {
             findings: vec![finding],
-            notices: Vec::new(),
+            ..Report::default()
         }
     }
 
@@ -101,6 +104,7 @@ mod tests {
                 id: "fixture",
                 message: "m".into(),
             }],
+            maintainer: None,
         };
         assert_eq!(report.verdict(), Verdict::Clean);
     }

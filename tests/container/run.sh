@@ -19,7 +19,8 @@ readonly scenarios=(
     real_chroot_refused real_makepkg_refused real_passthrough real_recursion
     real_enable real_release real_local_repo real_interrupt real_terminate
     real_hidden_archive real_typeahead_ignored real_typeahead_then_yes
-    real_traur_tiers real_traur_failures real_traur_missing
+    real_traur_tiers real_traur_failures real_traur_missing real_maintainer
+    real_maintainer_not_admitted real_orphaned_and_recent real_rpc_down
 )
 
 run() {

@@ -44,6 +44,17 @@ impl FakeSystem {
 const CHROOT: &str = "[options]\nChroot\n";
 
 #[test]
+fn reads_the_aur_urls_of_the_options_section() {
+    let mut system = FakeSystem::new();
+    let text = "[options]\nAurUrl = https://a\nAurRpcUrl=https://r\n[bin]\nAurUrl = x\n";
+    let path = system.write("aur.conf", text);
+    system.set("PARU_CONF", path);
+    let aur = system.load().expect("load").aur;
+    assert_eq!(aur.git.as_deref(), Some("https://a"));
+    assert_eq!(aur.rpc.as_deref(), Some("https://r"));
+}
+
+#[test]
 fn no_files_means_no_settings() {
     assert_eq!(FakeSystem::new().load(), Ok(ParuConf::default()));
 }

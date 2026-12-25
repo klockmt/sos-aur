@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::checks::{ArchiveCheck, CheckError, RecipeCheck};
 use crate::private_dir::PrivateDir;
-use crate::test_fakes::{FakeMakepkg, FakeTerminal, report};
+use crate::test_fakes::{FakeMakepkg, FakeRecords, FakeTerminal, report};
 use crate::verdict::Severity;
 
 const VERIFY: &str = "--verifysource -Af -Cc";
@@ -63,6 +63,7 @@ struct Run {
     archive: FakeCheck,
     terminal: FakeTerminal,
     makepkg: FakeMakepkg,
+    records: FakeRecords,
     stdout: Vec<u8>,
 }
 
@@ -87,6 +88,7 @@ impl Run {
                 listing: listing.into_bytes(),
                 ..FakeMakepkg::default()
             },
+            records: FakeRecords::default(),
             stdout: Vec::new(),
         }
     }
@@ -104,6 +106,7 @@ impl Run {
         let mut gate = Gate {
             session: &self.session,
             checks: &checks,
+            records: &self.records,
             terminal: &mut self.terminal,
             makepkg: &mut self.makepkg,
         };
@@ -196,6 +199,21 @@ fn a_listed_package_the_build_did_not_create_rejects() {
     run.built();
     assert_eq!(run.call(BUILD), 1);
     assert_eq!(run.archive.runs.get(), 0);
+}
+
+#[test]
+fn the_maintainer_is_recorded_only_once_the_archives_pass() {
+    let seen = |run: &Run| run.records.stored("pkg").and_then(|r| r.maintainer);
+    for (archive, recorded) in [(None, Some("m")), (Some(Severity::Dangerous), None)] {
+        let mut run = Run::new(None, archive);
+        let dir = run.home.path().join("pkg");
+        run.session.record_maintainer(&dir, "m").expect("pending");
+        run.call(LIST);
+        assert_eq!(seen(&run), None, "nothing built yet");
+        run.built();
+        run.call(BUILD);
+        assert_eq!(seen(&run).as_deref(), recorded);
+    }
 }
 
 #[test]

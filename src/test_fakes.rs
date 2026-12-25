@@ -1,12 +1,14 @@
 //! Stand-ins for the terminal and makepkg in unit tests.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
 
 use crate::makepkg::Makepkg;
+use crate::record::Record;
 use crate::runner::{Call, Output, Runner};
+use crate::store::Records;
 use crate::terminal::Terminal;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
@@ -94,6 +96,51 @@ impl Runner for FakeRunner {
     }
 }
 
+/// Records in memory. A broken one fails to load until something is saved.
+#[derive(Default)]
+pub struct FakeRecords {
+    records: RefCell<BTreeMap<String, Record>>,
+    broken: Option<String>,
+}
+
+impl FakeRecords {
+    pub fn broken(why: &str) -> Self {
+        Self {
+            broken: Some(why.into()),
+            ..Self::default()
+        }
+    }
+
+    pub fn stored(&self, base: &str) -> Option<Record> {
+        self.records.borrow().get(base).cloned()
+    }
+}
+
+impl Records for FakeRecords {
+    fn load(&self, base: &str) -> Result<Record, String> {
+        match (self.stored(base), &self.broken) {
+            (Some(record), _) => Ok(record),
+            (None, Some(why)) => Err(why.clone()),
+            (None, None) => Ok(Record::default()),
+        }
+    }
+
+    fn save(&self, base: &str, record: &Record) -> Result<(), String> {
+        self.records
+            .borrow_mut()
+            .insert(base.into(), record.clone());
+        Ok(())
+    }
+}
+
+/// One RPC `info` answer.
+pub fn rpc_reply(name: &str, base: &str, maintainer: Option<&str>, modified: u64) -> String {
+    let maintainer = maintainer.map_or("null".into(), |m| format!("\"{m}\""));
+    format!(
+        r#"{{"type":"multiinfo","results":[{{"Name":"{name}","PackageBase":"{base}","Maintainer":{maintainer},"LastModified":{modified}}}]}}"#
+    )
+}
+
 pub fn report(severity: Severity, message: &str) -> Report {
     let finding = Finding {
         id: "fixture".into(),
@@ -108,5 +155,6 @@ pub fn report(severity: Severity, message: &str) -> Report {
             id: "fixture-notice",
             message: "noted".into(),
         }],
+        maintainer: None,
     }
 }

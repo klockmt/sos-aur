@@ -8,6 +8,7 @@ fn conf(chroot: bool, makepkg: Option<&str>) -> ParuConf {
     ParuConf {
         chroot,
         makepkg: makepkg.map(Into::into),
+        ..ParuConf::default()
     }
 }
 

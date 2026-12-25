@@ -7,6 +7,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use crate::aur_urls::AurUrls;
 use crate::listing;
 use crate::sanitize::printable;
 
@@ -37,6 +38,7 @@ impl Session {
     pub fn start(root: &Path, no_confirm: bool) -> io::Result<Self> {
         fs::create_dir(root.join("decisions"))?;
         fs::create_dir(root.join("listings"))?;
+        fs::create_dir(root.join("maintainers"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -69,6 +71,33 @@ impl Session {
 
     pub fn no_confirm(&self) -> bool {
         self.no_confirm
+    }
+
+    /// The AUR paru was told to use.
+    pub fn record_aur(&self, urls: &AurUrls) -> io::Result<()> {
+        fs::write(self.root.join("aur"), format!("{}\n{}", urls.git, urls.rpc))
+    }
+
+    pub fn aur(&self) -> io::Result<AurUrls> {
+        let stored = fs::read_to_string(self.root.join("aur"))?;
+        let (git, rpc) = stored
+            .split_once('\n')
+            .ok_or_else(|| invalid(format!("aur is {stored:?}, expected two lines")))?;
+        Ok(AurUrls {
+            git: git.into(),
+            rpc: rpc.into(),
+        })
+    }
+
+    /// The maintainer to remember if the package gets admitted for good.
+    pub fn record_maintainer(&self, clone_dir: &Path, name: &str) -> io::Result<()> {
+        fs::write(self.record("maintainers", clone_dir)?, name)
+    }
+
+    pub fn maintainer(&self, clone_dir: &Path) -> io::Result<Option<String>> {
+        let stored = read_optional(&self.record("maintainers", clone_dir)?)?;
+        let text = |bytes| String::from_utf8(bytes).map_err(|error| invalid(error.to_string()));
+        stored.map(text).transpose()
     }
 
     pub fn decision(&self, clone_dir: &Path) -> io::Result<Option<Decision>> {

@@ -468,3 +468,68 @@ real_traur_missing() {
     expect_output 'traur is not installed'
     expect_no_marker good-1.sourced
 }
+
+record() { cat "$HOME/.local/state/sos-aur/packages/$1.json" 2>/dev/null; }
+
+expect_maintainer() {
+    local got
+    got=$(record "$1" | python -I -c 'import json,sys; print(json.load(sys.stdin)["maintainer"])')
+    [[ $got == "$2" ]] || fail "$1 maintainer '$got', expected '$2'"
+}
+
+set_maintainer() { python "$here/aur.py" set "$1" Maintainer "$2"; }
+
+real_maintainer() {
+    use_shim "$tested"
+    run_paru -S --noconfirm good
+    expect_status 0
+    expect_output 'good: note: no maintainer recorded yet; it is fixture'
+    expect_maintainer good fixture
+    set_maintainer good '"intruder"'
+    publish good 2
+    set_maintainer good '"intruder"'
+    without_terminal -Syu --noconfirm
+    expect_version good 1-1
+    expect_output 'maintainer changed from fixture to intruder'
+    expect_maintainer good fixture
+    on_terminal 'proceed with good? [y/N]=y' -- -Syu
+    expect_status 0
+    expect_version good 2-1
+    expect_maintainer good intruder
+    publish good 3
+    set_maintainer good '"intruder"'
+    without_terminal -Syu --noconfirm
+    expect_version good 3-1
+    expect_no_output 'maintainer'
+}
+
+# A package stopped after the build was not admitted, so nothing is recorded.
+real_maintainer_not_admitted() {
+    use_shim "$tested"
+    SOSAUR_TEST_ARCHIVE=bad:dangerous without_terminal -S --noconfirm bad
+    expect_marker bad-1.sourced
+    expect_absent bad
+    [[ $(record bad) != *fixture* ]] || fail "maintainer recorded: $(record bad)"
+}
+
+real_orphaned_and_recent() {
+    use_shim "$tested"
+    set_maintainer bad null
+    python "$here/aur.py" set good LastModified "$(date +%s)"
+    without_terminal -S --noconfirm good bad
+    expect_status 1
+    expect_version good 1-1
+    expect_output 'good: note: updated in the AUR less than 24 hours ago'
+    expect_absent bad
+    expect_output 'bad: suspicious: the package is orphaned: it has no maintainer'
+}
+
+real_rpc_down() {
+    use_shim "$tested"
+    touch /tmp/aur/down
+    without_terminal -S --noconfirm good
+    expect_status 1
+    expect_absent good
+    expect_output 'good: suspicious: the AUR information check failed'
+    expect_no_marker good-1.sourced
+}
