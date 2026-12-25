@@ -65,6 +65,14 @@ Evidence: [interception.md](interception.md).
 
 paru's `Chroot` mode does not use `--makepkg`: refuse to continue and say why.
 
+## Build isolation
+
+Every makepkg call runs inside `bwrap`, because each of them runs recipe code.
+Recipe code must not see the home directory, the session bus or other processes,
+and nothing it starts may outlive the call. Without this the archive checks can
+be bypassed (see Known limits). If isolation cannot be set up, the package is
+rejected; there is no silent fallback to an unisolated build.
+
 ## Checks
 
 **Before the build**
@@ -103,9 +111,8 @@ safety.
 
 ## Versions
 
-1. v0.1: paru, everything above.
-2. v0.2: build isolated from the home directory.
-3. v0.3: yay.
+1. v0.1: paru, everything above, build isolation included.
+2. v0.2: yay.
 
 Out of scope: VirusTotal, AI analysis, graphical interface.
 
@@ -113,8 +120,8 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 
 - Malicious code inside the upstream program, or an official binary already
   compromised, is not detected.
-- Until v0.2, an attack the analysis does not recognize runs during the build
-  with the user's file access.
+- Until build isolation lands, an attack the analysis does not recognize runs
+  during the build with the user's file access.
 - Without build isolation, a recipe that attacks the gate itself can get past
   the archive checks: its code can write into paru's pipe through `/proc`
   (demonstrated), or leave a process behind that replaces an archive after the
