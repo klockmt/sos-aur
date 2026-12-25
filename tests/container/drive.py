@@ -27,6 +27,7 @@ def pump(fd, transcript, answers):
         if not chunk:
             return True
         transcript.write(chunk)
+        transcript.flush()
         seen += chunk
         for prompt, answer in answers:
             if prompt in seen:

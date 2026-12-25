@@ -339,21 +339,26 @@ real_interrupt() {
     expect_no_session
 }
 
-# SIGTERM to the shim alone must end paru too.
+# SIGTERM to the shim alone must reach paru. Like plain paru it then waits for
+# its child, so the open question is ended too; 143 says paru got the signal.
 real_terminate() {
     use_shim "$tested"
-    SOSAUR_TEST_RECIPE=bad:suspicious python "$here/drive.py" "$markers/output" -- \
+    SOSAUR_TEST_RECIPE=bad:suspicious python "$here/drive.py" "$markers/output" "[Y/n]=y" -- \
         paru "${paru_flags[@]}" -S bad &
     local driver=$!
-    for _ in $(seq 100); do
+    # As long as drive.py waits: containers run in parallel.
+    for _ in $(seq 600); do
         grep -qa 'proceed with bad' "$markers/output" 2>/dev/null && break
         sleep 0.2
     done
+    expect_output 'sos-aur: proceed with bad?'
     pkill -TERM -xf 'paru --aururl .*' || fail "no shim to signal"
+    sleep 2
+    pgrep -x paru >/dev/null || fail "paru did not wait for the gate"
+    pkill -TERM -f 'sos-aur-gate --verifysource' || fail "no gate waiting"
     status=0
     wait "$driver" || status=$?
-    [[ $status != 0 && $status != 124 ]] || fail "driver status $status"
-    sleep 1
+    expect_status 143
     ! pgrep -x paru >/dev/null || fail "paru survived"
     expect_no_session
 }

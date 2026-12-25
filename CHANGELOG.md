@@ -23,3 +23,4 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `~/.local/bin`, warn when it would not be reached, and accept `DRY_RUN=1`.
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.
+- Container scenarios run in parallel, `JOBS` at a time.

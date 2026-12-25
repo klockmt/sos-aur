@@ -68,7 +68,7 @@ publish_repo_package() {
         "$localrepo/$name-$version-1-any.pkg.tar.zst" >/dev/null 2>&1
 }
 
-# Offline pacman: only the local repository is configured.
+# Offline pacman: only the local repository is configured. Run at image build.
 setup_pacman() {
     mkdir -p "$localrepo"
     publish_repo_package repodep 1
@@ -84,12 +84,11 @@ setup() {
     chmod 777 "$markers"
     : >"$events"
     chmod 666 "$events"
-    setup_pacman
     publish good 1
     publish bad 1 repodep
     python "$here/aur.py" serve >"$markers/server.log" 2>&1 &
-    curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null \
-        'http://127.0.0.1:8000/rpc?v=5&type=info'
+    curl -s --retry 200 --retry-connrefused --retry-delay 0 --retry-max-time 60 \
+        -o /dev/null 'http://127.0.0.1:8000/rpc?v=5&type=info'
 }
 
 # Forget what happened so far, so assertions only see the next transaction.

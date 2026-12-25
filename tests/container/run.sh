@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the test image and run every scenario in a fresh, offline container.
 #   run.sh [SCENARIO...]   DRY_RUN=1 prints the commands only.
+#   JOBS=N containers run at once, default half the CPUs.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -49,17 +50,61 @@ run_scenario() {
     return 1
 }
 
+job_limit() {
+    local jobs=${JOBS:-$((($(nproc) + 1) / 2))}
+    if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+        echo "JOBS=$jobs, expected a positive number" >&2
+        return 1
+    fi
+    echo "$jobs"
+}
+
+# Jobs started in the background ignore Ctrl-C, so stop their containers.
+stop_containers() {
+    podman ps -q --filter "name=^$image-" | xargs -r podman kill >/dev/null
+}
+
+# Each scenario writes to its own file; a missing .ok file means it failed.
+run_parallel() {
+    local results=$1 jobs=$2 name
+    shift 2
+    for name in "$@"; do
+        while (($(jobs -rp | wc -l) >= jobs)); do
+            wait -n || true
+        done
+        { run_scenario "$name" && : >"$results/$name.ok"; } >"$results/$name.out" 2>&1 &
+    done
+    wait || true
+}
+
+# Prints in the order asked for, and fails if any scenario did.
+report() {
+    local results=$1 name failed=0
+    shift
+    for name in "$@"; do
+        cat "$results/$name.out"
+        [[ -e $results/$name.ok ]] || failed=$((failed + 1))
+    done
+    echo "$(($# - failed))/$# scenarios passed"
+    ((failed == 0))
+}
+
 main() {
-    local selected=("$@") name failed=0
+    local selected=("$@") name jobs results status=0
     ((${#selected[@]})) || selected=("${scenarios[@]}")
+    jobs=$(job_limit) || return 1
     run podman build -q -t "$image" -f "$here/Containerfile" "$here/../.."
     run podman run --rm "$image" paru --version
-    for name in "${selected[@]}"; do
-        run_scenario "$name" || failed=$((failed + 1))
-    done
-    [[ ${DRY_RUN:-} == 1 ]] && return
-    echo "$((${#selected[@]} - failed))/${#selected[@]} scenarios passed"
-    ((failed == 0))
+    if [[ ${DRY_RUN:-} == 1 ]]; then
+        for name in "${selected[@]}"; do run_scenario "$name"; done
+        return
+    fi
+    results=$(mktemp -d)
+    trap 'stop_containers; exit 130' INT TERM
+    run_parallel "$results" "$jobs" "${selected[@]}"
+    report "$results" "${selected[@]}" || status=1
+    rm -r "$results"
+    return "$status"
 }
 
 main "$@"

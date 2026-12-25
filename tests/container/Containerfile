@@ -35,3 +35,7 @@ COPY --from=sosaur /home/builder/sos-aur/target/release/sos-aur /usr/bin/sos-aur
 COPY --from=sosaur /home/builder/sos-aur/target-test/release/sos-aur /opt/sos-aur-test/sos-aur
 USER builder
 WORKDIR /home/builder
+# The offline pacman setup every scenario starts from, built once: makepkg is
+# too slow to run it in each container.
+COPY tests/container/lib.sh /usr/local/lib/sos-aur-test/lib.sh
+RUN bash -c 'source /usr/local/lib/sos-aur-test/lib.sh && setup_pacman'
