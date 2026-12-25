@@ -1,0 +1,26 @@
+FROM docker.io/library/archlinux AS base
+RUN pacman -Syu --noconfirm --needed base-devel git python \
+    && useradd -m builder \
+    && echo 'builder ALL=(ALL:ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
+
+# paru is built from the official AUR recipe, whose tarball comes from
+# github.com/Morganamilo/paru and is pinned there by sha256.
+FROM base AS paru
+ARG PARU_AUR_COMMIT=f8bb12fcd306aef6a6a8f8790d63e729a76849c9
+ARG PARU_VERSION=2.2.1
+RUN pacman -S --noconfirm --needed cargo
+USER builder
+WORKDIR /home/builder
+RUN git clone -q https://aur.archlinux.org/paru.git \
+    && cd paru \
+    && git checkout -q "$PARU_AUR_COMMIT" \
+    && grep -qx "pkgver=$PARU_VERSION" PKGBUILD \
+    && grep -q 'https://github.com/Morganamilo/paru/archive/' PKGBUILD \
+    && PKGDEST=/home/builder/out makepkg --noconfirm \
+    && rm /home/builder/out/*-debug-* 2>/dev/null || test -n "$(ls /home/builder/out)"
+
+FROM base
+COPY --from=paru /home/builder/out/ /tmp/paru-pkg/
+RUN pacman -U --noconfirm /tmp/paru-pkg/paru-[0-9]*.pkg.tar.* && paru --version
+USER builder
+WORKDIR /home/builder

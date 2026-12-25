@@ -1,0 +1,138 @@
+"""Loopback stand-in for the AUR: RPC v5 `info` and dumb-HTTP git repos.
+
+aur.py publish NAME VERSION [DEPENDS...]
+aur.py serve
+"""
+
+import functools
+import http.server
+import json
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+ROOT = Path("/tmp/aur")
+WWW = ROOT / "www"
+CATALOG = ROOT / "catalog.json"
+PORT = 8000
+
+PKGBUILD = """pkgname={name}
+pkgver={version}
+pkgrel=1
+arch=(any)
+depends=({depends})
+install={name}.install
+# Top-level code, standing in for a malicious recipe.
+touch /tmp/markers/{name}-{version}.sourced
+echo "sourced {name} {version} gated=${{SOSAUR_GATE:-no}}" >>/tmp/markers/events
+package() {{ install -Dm644 /dev/null "$pkgdir/usr/share/{name}/{version}"; }}
+"""
+
+SCRIPTLET = """post_install() {{ touch /tmp/markers/{name}-{version}.scriptlet; }}
+post_upgrade() {{ post_install; }}
+"""
+
+
+def git(cwd, *args):
+    identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@localhost"]
+    subprocess.run(["git", *identity, *args], cwd=cwd, check=True, capture_output=True)
+
+
+def srcinfo(name, version, depends):
+    fields = [f"pkgver = {version}", "pkgrel = 1", "arch = any"]
+    fields += [f"depends = {dep}" for dep in depends]
+    fields += [f"install = {name}.install"]
+    body = "".join(f"\t{field}\n" for field in fields)
+    return f"pkgbase = {name}\n{body}\npkgname = {name}\n"
+
+
+def write_recipe(work, name, version, depends):
+    quoted = " ".join(f"'{dep}'" for dep in depends)
+    values = {"name": name, "version": version, "depends": quoted}
+    (work / "PKGBUILD").write_text(PKGBUILD.format(**values))
+    (work / f"{name}.install").write_text(SCRIPTLET.format(**values))
+    (work / ".SRCINFO").write_text(srcinfo(name, version, depends))
+
+
+def commit_recipe(name, version, depends):
+    work = ROOT / "work" / name
+    bare = WWW / f"{name}.git"
+    if not work.exists():
+        work.mkdir(parents=True)
+        git(work, "init", "-q", "-b", "master")
+        git(work, "init", "-q", "--bare", "-b", "master", str(bare))
+    write_recipe(work, name, version, depends)
+    git(work, "add", "-A")
+    git(work, "commit", "-q", "-m", version)
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
+def rpc_entry(number, name, version, depends):
+    return {
+        "ID": number, "Name": name, "PackageBaseID": number, "PackageBase": name,
+        "Version": f"{version}-1", "Description": "fixture", "URL": None,
+        "NumVotes": 1, "Popularity": 1.0, "OutOfDate": None,
+        "Maintainer": "fixture", "Submitter": "fixture", "CoMaintainers": [],
+        "FirstSubmitted": 1000000000, "LastModified": 1000000000,
+        "URLPath": f"/{name}.tar.gz", "Depends": depends, "License": ["MIT"],
+    }
+
+
+def publish(name, version, depends):
+    WWW.mkdir(parents=True, exist_ok=True)
+    commit_recipe(name, version, depends)
+    catalog = json.loads(CATALOG.read_text()) if CATALOG.exists() else {}
+    number = catalog.get(name, {}).get("ID", len(catalog) + 1)
+    catalog[name] = rpc_entry(number, name, version, depends)
+    CATALOG.write_text(json.dumps(catalog))
+
+
+def rpc_reply(query):
+    params = urllib.parse.parse_qs(query)
+    kind = params.get("type", [""])[0]
+    wanted = params.get("arg[]", []) + params.get("arg", [])
+    catalog = json.loads(CATALOG.read_text())
+    found = [catalog[n] for n in wanted if n in catalog] if "info" in kind else []
+    reply = {"version": 5, "type": kind, "resultcount": len(found), "results": found}
+    return json.dumps(reply).encode()
+
+
+class AurHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        if url.path.startswith("/rpc"):
+            return self.send_json(rpc_reply(url.query))
+        return super().do_GET()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        self.send_json(rpc_reply(self.rfile.read(length).decode()))
+
+    def translate_path(self, path):
+        # paru may clone NAME or NAME.git.
+        parts = urllib.parse.urlsplit(path).path.lstrip("/").split("/", 1)
+        if len(parts) == 2 and not parts[0].endswith(".git"):
+            path = f"/{parts[0]}.git/{parts[1]}"
+        return super().translate_path(path)
+
+    def send_json(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def serve():
+    handler = functools.partial(AurHandler, directory=str(WWW))
+    http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
+
+
+if __name__ == "__main__":
+    command, *args = sys.argv[1:]
+    if command == "publish":
+        publish(args[0], args[1], args[2:])
+    else:
+        serve()

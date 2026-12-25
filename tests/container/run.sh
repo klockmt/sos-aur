@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Build the test image and run every scenario in a fresh, offline container.
+#   run.sh [SCENARIO...]   DRY_RUN=1 prints the commands only.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly here
+readonly image=sos-aur-test
+readonly scenarios=(
+    control_no_gate early_bad_last early_bad_first upgrade reject_after_build
+    cached_build_hook_only cached_packagelist_check fresh_archive_check
+    dependent_fresh dependent_upgrade_unversioned dependent_upgrade_versioned
+    tty_prompt_interactive tty_prompt_accept tty_prompt_noconfirm
+    tty_prompt_captured_call no_terminal failfast_aborts failfast_overridden
+)
+
+run() {
+    if [[ ${DRY_RUN:-} == 1 ]]; then
+        printf '%q ' "$@"
+        echo
+        return
+    fi
+    "$@"
+}
+
+run_scenario() {
+    local name=$1 log
+    local command=(podman run --rm --network=none --name "$image-$name"
+        -v "$here:/tests:ro,z" "$image" bash /tests/scenarios.sh "$name")
+    if [[ ${DRY_RUN:-} == 1 ]]; then
+        run "${command[@]}"
+        return
+    fi
+    log=$(mktemp)
+    if "${command[@]}" >"$log" 2>&1; then
+        echo "PASS $name"
+        [[ ${VERBOSE:-} == 1 ]] && cat "$log"
+        rm "$log"
+        return 0
+    fi
+    echo "FAIL $name"
+    cat "$log"
+    rm "$log"
+    return 1
+}
+
+main() {
+    local selected=("$@") name failed=0
+    ((${#selected[@]})) || selected=("${scenarios[@]}")
+    run podman build -q -t "$image" "$here"
+    run podman run --rm "$image" paru --version
+    for name in "${selected[@]}"; do
+        run_scenario "$name" || failed=$((failed + 1))
+    done
+    [[ ${DRY_RUN:-} == 1 ]] && return
+    echo "$((${#selected[@]} - failed))/${#selected[@]} scenarios passed"
+    ((failed == 0))
+}
+
+main "$@"
