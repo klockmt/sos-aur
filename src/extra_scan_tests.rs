@@ -123,7 +123,7 @@ fn drops_only_the_same_rule_on_the_same_whole_line() {
 
 #[test]
 fn unreadable_files_are_findings_and_media_a_notice() {
-    let dir = recipe(&[("blob", b"\xff"), ("logo.png", b"\x89PNG\r\n\x1a\n")]);
+    let dir = recipe(&[("blob", b"\xff\0"), ("logo.png", b"\x89PNG\r\n\x1a\n")]);
     let scan = FakeScan::new(Vec::new());
     let report = extended(dir.path(), Report::default(), &scan).expect("scan");
     assert_eq!(report.verdict(), Verdict::Suspicious);
@@ -134,7 +134,7 @@ fn unreadable_files_are_findings_and_media_a_notice() {
     );
     assert_eq!(
         report.notices[0].message,
-        "1 media files analyzed only for the text in them: logo.png"
+        "1 images, PDFs or keys not fully analyzed: logo.png"
     );
     assert!(scan.seen.borrow().is_empty(), "nothing to scan");
 }

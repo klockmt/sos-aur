@@ -12,7 +12,7 @@ use rustix::fs::OFlags;
 /// The largest local source traur reads.
 pub const MAX_SIZE: u64 = 256 * 1024;
 
-/// The largest image whose text is taken out.
+/// The largest image, PDF or key whose text is taken out.
 pub const MAX_MEDIA: u64 = 8 * 1024 * 1024;
 
 /// Shorter runs of printable bytes in an image are noise.
@@ -26,8 +26,8 @@ pub enum Content {
     Text {
         text: String,
     },
-    /// An image that nothing marks as runnable. A shell still runs the lines
-    /// of one, so its printable runs are scanned.
+    /// An image, PDF or OpenPGP key that nothing marks as runnable. A shell
+    /// still runs the lines of one, so its printable runs are scanned.
     Media {
         strings: String,
     },
@@ -106,25 +106,38 @@ fn classify(bytes: Vec<u8>, executable: bool) -> Content {
     if oversized && text_start {
         return unreadable("larger than 256 KiB");
     }
-    if !oversized {
-        return match String::from_utf8(bytes) {
-            Ok(text) => Content::Text { text },
-            Err(error) => binary(error.as_bytes(), executable, "not UTF-8 text"),
+    let media = !executable && is_media(&bytes);
+    if oversized {
+        return if media {
+            read_media(&bytes)
+        } else {
+            unreadable("larger than 256 KiB")
         };
     }
-    binary(&bytes, executable, "larger than 256 KiB")
+    match String::from_utf8(bytes) {
+        Ok(text) => Content::Text { text },
+        Err(error) if media => read_media(error.as_bytes()),
+        Err(error) => decode(error.as_bytes()),
+    }
 }
 
-fn binary(bytes: &[u8], executable: bool, why: &str) -> Content {
-    if executable || !is_media(bytes) {
-        return unreadable(why);
+/// A shell runs a script with stray bytes in it. One `?` for each keeps the
+/// text within traur's size limit.
+fn decode(bytes: &[u8]) -> Content {
+    if bytes.contains(&0) {
+        return unreadable("not UTF-8 text");
     }
+    let text = String::from_utf8_lossy(bytes).replace('\u{fffd}', "?");
+    Content::Text { text }
+}
+
+fn read_media(bytes: &[u8]) -> Content {
     if bytes.len() as u64 > MAX_MEDIA {
-        return unreadable("an image larger than 8 MiB");
+        return unreadable("a media file larger than 8 MiB");
     }
     let strings = printable_runs(bytes);
     if strings.len() as u64 > MAX_SIZE {
-        return unreadable("an image holding more than 256 KiB of text");
+        return unreadable("a media file holding more than 256 KiB of text");
     }
     Content::Media { strings }
 }
@@ -145,16 +158,27 @@ fn is_text(head: &[u8]) -> bool {
 }
 
 fn is_media(bytes: &[u8]) -> bool {
-    const MAGIC: [&[u8]; 6] = [
+    const MAGIC: [&[u8]; 7] = [
         b"\x89PNG\r\n\x1a\n",
         b"\xff\xd8\xff",
         b"GIF87a",
         b"GIF89a",
         b"\x00\x00\x01\x00",
         b"\x00\x00\x02\x00",
+        b"%PDF-",
     ];
     let webp = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
-    webp || MAGIC.iter().any(|magic| bytes.starts_with(magic))
+    webp || is_openpgp_key(bytes) || MAGIC.iter().any(|magic| bytes.starts_with(magic))
+}
+
+/// A binary public key: its packet header and then the key version.
+fn is_openpgp_key(bytes: &[u8]) -> bool {
+    let version = match bytes {
+        [0x99, _, _, version, ..] | [0x98 | 0xc6, 0..=191, version, ..] => version,
+        [0xc6, 192..=223, _, version, ..] => version,
+        _ => return false,
+    };
+    (4..=6).contains(version)
 }
 
 #[cfg(test)]

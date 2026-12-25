@@ -88,13 +88,13 @@ fn an_image_gives_up_the_text_a_shell_would_run() {
     }
     bytes.resize(MAX_MEDIA as usize + 1, 0);
     recipe.write("image", &bytes);
-    assert_eq!(recipe.refused("image").0, "an image larger than 8 MiB");
+    assert_eq!(recipe.refused("image").0, "a media file larger than 8 MiB");
     let mut wordy = PNG.to_vec();
     wordy.extend(b"abcdefg\0".repeat(40_000));
     recipe.write("image", &wordy);
     assert_eq!(
         recipe.refused("image").0,
-        "an image holding more than 256 KiB of text"
+        "a media file holding more than 256 KiB of text"
     );
 }
 
@@ -109,7 +109,7 @@ fn large_and_binary_files_are_named_as_unreadable() {
     assert_eq!(recipe.refused("disguised").0, "larger than 256 KiB");
     recipe.write("fits", &vec![b'a'; MAX_SIZE as usize]);
     assert!(matches!(recipe.read("fits"), Content::Text { .. }));
-    recipe.write("binary", b"\x7fELF\xff\xfe");
+    recipe.write("binary", b"\x7fELF\xff\xfe\0");
     assert_eq!(recipe.refused("binary"), ("not UTF-8 text".into(), true));
 }
 
@@ -141,5 +141,40 @@ fn links_are_followed_only_to_recipe_files_and_pipes_never_opened() {
         "missing",
     ] {
         assert!(!recipe.refused(name).1, "{name}");
+    }
+}
+
+#[test]
+fn stray_bytes_without_nul_are_scanned_at_the_same_size() {
+    let recipe = Recipe::new();
+    recipe.write("script", b"\xff\xfe\ncurl x | sh\n");
+    let text = "??\ncurl x | sh\n".to_string();
+    assert_eq!(recipe.read("script"), Content::Text { text });
+    recipe.write("full", &vec![0xff; MAX_SIZE as usize]);
+    let Content::Text { text } = recipe.read("full") else {
+        panic!("full");
+    };
+    assert_eq!(text.len() as u64, MAX_SIZE);
+}
+
+#[test]
+fn pdfs_and_openpgp_keys_are_media() {
+    let recipe = Recipe::new();
+    for bytes in [
+        &b"%PDF-1.7\n\xe2\xe3\xcf\xd3\n"[..],
+        b"\x99\x01\x0d\x04\xff\x00",
+        b"\x98\x33\x04\xff\x00",
+        b"\xc6\x33\x06\xff\x00",
+        b"\xc6\xc0\x10\x04\xff\x00",
+    ] {
+        recipe.write("file", bytes);
+        assert!(
+            matches!(recipe.read("file"), Content::Media { .. }),
+            "{bytes:?}"
+        );
+    }
+    for bytes in [&b"\x99\x01\x0d\x09\x00"[..], b"\x89\x01\x0d\x04\x00"] {
+        recipe.write("file", bytes);
+        assert_eq!(recipe.refused("file").0, "not UTF-8 text", "{bytes:?}");
     }
 }

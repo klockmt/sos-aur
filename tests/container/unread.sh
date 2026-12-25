@@ -86,7 +86,7 @@ real_harmless_files() {
     printf '\x89PNG\r\n\x1a\n\0\0' | add_file busy icon.png
     run_sos check busy
     expect_status 0
-    expect_output 'busy: note: 1 media files analyzed only for the text in them: icon.png'
+    expect_output 'busy: note: 1 images, PDFs or keys not fully analyzed: icon.png'
     expect_output 'busy: clean'
 }
 
@@ -181,4 +181,15 @@ real_severity_by_kind() {
     without_terminal -S --noconfirm plain shebang
     expect_stopped plain 'plain is suspicious:'
     expect_stopped shebang 'shebang is dangerous:'
+}
+
+# A script with stray bytes is not UTF-8, and bash runs it all the same.
+real_undecodable_script() {
+    use_shim "$tested"
+    use_real_traur
+    publish latin 1
+    { printf '# caf\xe9\n'; payload latin; } | add_file latin helper.sh
+    add_line latin 'build() { bash "$startdir/helper.sh"; }'
+    without_terminal -S --noconfirm latin
+    expect_stopped latin 'latin is dangerous:'
 }

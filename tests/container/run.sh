@@ -27,7 +27,7 @@ readonly scenarios=(
     real_oversized_script real_disguised_files real_harmless_files
     real_unreadable_files real_second_scan_fails real_old_download_left
     real_media_polyglot real_srcinfo_payload
-    real_severity_by_kind
+    real_severity_by_kind real_undecodable_script
 )
 
 run() {

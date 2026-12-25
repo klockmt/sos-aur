@@ -176,10 +176,7 @@ fn combine(first: Scanned, extra: Vec<Finding>, sorted: Sorted) -> Report {
     report.findings.extend(new);
     report.findings.extend(sorted.findings);
     let notices = [
-        (
-            "media files analyzed only for the text in them",
-            sorted.media,
-        ),
+        ("images, PDFs or keys not fully analyzed", sorted.media),
         ("untracked files not analyzed", sorted.local),
     ];
     for (what, names) in notices {
