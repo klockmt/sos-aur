@@ -6,17 +6,15 @@ use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
-use std::rc::Rc;
 
-use sos_aur::aur_rpc::AurRpc;
+use sos_aur::allow_command;
+use sos_aur::aur_urls::{self, AurSettings, AurUrls};
 use sos_aur::builtin::{self, Outside};
 use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
-use sos_aur::runner::{Runner, SystemRunner};
 use sos_aur::session::{self, Session};
 use sos_aur::shim;
-use sos_aur::store::{self, FileRecords};
 use sos_aur::terminal::{Terminal, Tty};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -92,32 +90,42 @@ fn gate_context() -> io::Result<(Session, PathBuf, Outside)> {
     let root = env::var_os(session::VARIABLE)
         .ok_or_else(|| io::Error::other(format!("{} is not set", session::VARIABLE)))?;
     let session = Session::open(Path::new(&root))?;
-    let outside = outside(session.aur()?.rpc)?;
+    let outside = Outside::from_env(session.aur()?.rpc).map_err(io::Error::other)?;
     Ok((session, env::current_dir()?, outside))
 }
 
-fn outside(rpc_url: String) -> io::Result<Outside> {
-    let state = store::state_dir(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))
-        .map_err(io::Error::other)?;
-    let runner: Rc<dyn Runner> = Rc::new(SystemRunner::from_env());
-    Ok(Outside {
-        rpc: Rc::new(AurRpc::new(runner.clone(), rpc_url)),
-        records: Rc::new(FileRecords::new(state)),
-        runner,
-    })
-}
+const HELP: &str = "Checks AUR packages that paru builds and installs.
+
+  sos-aur enable           typing `paru` runs the checks (DRY_RUN=1 to preview)
+  sos-aur disable          remove that link
+  sos-aur allow <package>  let through what the last block of <package> showed,
+                           for that exact recipe";
 
 fn run_command(args: &[OsString]) -> ExitCode {
     let words: Vec<Option<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let outcome = match words[..] {
         [Some("enable")] => with_setup(|setup| setup.enable()),
         [Some("disable")] => with_setup(|setup| setup.disable()),
+        [Some("allow"), Some(name)] => run_allow(name),
+        [Some("--help" | "-h" | "help")] => Ok(vec![HELP.into()]),
         _ => {
-            eprintln!("sos-aur: got {args:?}, usage: sos-aur enable|disable");
+            eprintln!("sos-aur: got {args:?}, expected a command:\n{HELP}");
             return ExitCode::from(2);
         }
     };
     show(outcome)
+}
+
+/// The AUR in paru.conf, and what the checks use with it.
+fn from_config() -> Result<(AurUrls, Outside), String> {
+    let urls = aur_urls::resolve(&AurSettings::default(), &shim::load_conf()?.aur);
+    let outside = Outside::from_env(urls.rpc.clone())?;
+    Ok((urls, outside))
+}
+
+fn run_allow(name: &str) -> Result<Vec<String>, String> {
+    let (_, outside) = from_config()?;
+    allow_command::allow(name, outside.records.as_ref(), &outside.rpc)
 }
 
 fn show(outcome: Result<Vec<String>, String>) -> ExitCode {

@@ -1,14 +1,15 @@
 //! The checks the release binary runs.
 
+use std::env;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::aur_info::AurInfo;
 use crate::aur_rpc::AurRpc;
 use crate::checks::Checks;
-use crate::runner::Runner;
+use crate::runner::{Runner, SystemRunner};
 use crate::srcinfo::SrcinfoName;
-use crate::store::Records;
+use crate::store::{self, FileRecords, Records};
 use crate::traur::Traur;
 
 /// What the checks reach the outside through.
@@ -16,6 +17,25 @@ pub struct Outside {
     pub runner: Rc<dyn Runner>,
     pub rpc: Rc<AurRpc>,
     pub records: Rc<dyn Records>,
+}
+
+impl Outside {
+    /// The real programs and store, with the RPC at `rpc_url`.
+    ///
+    /// ```no_run
+    /// let outside = sos_aur::builtin::Outside::from_env("https://aur.archlinux.org/rpc".into())?;
+    /// let checks = sos_aur::builtin::checks(&outside);
+    /// # Ok::<(), String>(())
+    /// ```
+    pub fn from_env(rpc_url: String) -> Result<Self, String> {
+        let state = store::state_dir(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
+        let runner: Rc<dyn Runner> = Rc::new(SystemRunner::from_env());
+        Ok(Self {
+            rpc: Rc::new(AurRpc::new(runner.clone(), rpc_url)),
+            records: Rc::new(FileRecords::new(state)),
+            runner,
+        })
+    }
 }
 
 pub fn checks(outside: &Outside) -> Checks {

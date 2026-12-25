@@ -10,6 +10,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and archive. A check that fails counts as suspicious.
 - Questions on the terminal, default no. Control and direction characters from a
   package are escaped before printing.
+- `sos-aur allow <package>` shows what the last block found and lets exactly
+  that through for the same recipe.
+- `sos-aur --help`.
 - Private per-run state and a summary of skipped packages with their reasons.
 - Detection of `Chroot` and `Makepkg` settings in paru's arguments and in
   paru.conf, includes followed.

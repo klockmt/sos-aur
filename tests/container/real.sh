@@ -567,3 +567,54 @@ real_changed_evidence() {
     expect_output 'curl two #flag'
     expect_output 'good: suspicious: traur: fake suspicious, not asked'
 }
+
+# paru.conf points `sos-aur` at the mock AUR, as `--aururl` does for paru.
+use_mock_conf() {
+    mkdir -p "$HOME/.config/paru"
+    printf '[options]\nAurUrl = http://127.0.0.1:8000/\n' >"$HOME/.config/paru/paru.conf"
+}
+
+run_sos() {
+    status=0
+    "$tested" "$@" >"$markers/output" 2>&1 || status=$?
+    sed 's/^/  | /' "$markers/output"
+    echo "  sos-aur exit status: $status"
+}
+
+real_block_then_allow() {
+    use_shim "$tested"
+    use_mock_conf
+    run_sos allow good
+    expect_status 1
+    expect_output 'nothing is blocked for good'
+    export FAKE_TRAUR=good:malicious
+    without_terminal -S --noconfirm good
+    expect_absent good
+    expect_output 'sos-aur allow good'
+    run_sos allow good
+    expect_status 0
+    expect_output '[F-FLAG] traur: fake malicious'
+    without_terminal -S --noconfirm good
+    expect_status 0
+    expect_version good 1-1
+    publish good 2
+    without_terminal -Syu --noconfirm
+    expect_status 1
+    expect_version good 1-1
+    expect_output 'good: dangerous: traur: fake malicious'
+}
+
+# The archive stage records its blocks the same way.
+real_block_archive_then_allow() {
+    use_shim "$tested"
+    use_mock_conf
+    export SOSAUR_TEST_ARCHIVE=bad:dangerous
+    without_terminal -S --noconfirm bad
+    expect_absent bad
+    run_sos allow bad
+    expect_status 0
+    expect_output 'forced for bad'
+    without_terminal -S --noconfirm bad
+    expect_status 0
+    expect_version bad 1-1
+}

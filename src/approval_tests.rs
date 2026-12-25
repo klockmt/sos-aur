@@ -70,6 +70,19 @@ fn a_block_is_kept_as_shown() {
 }
 
 #[test]
+fn an_allowance_covers_the_block_for_its_digest_only() {
+    let records = FakeRecords::default();
+    assert_eq!(allow(&records, "pkg"), Ok(None));
+    let bad = report(Severity::Dangerous, "bad");
+    memory(&records, "d1").blocked(&bad).expect("save");
+    assert!(allow(&records, "pkg").expect("allow").is_some());
+    assert_eq!(left(&records, "d1", bad.clone()), 0);
+    assert_eq!(left(&records, "d2", bad), 1);
+    let another = report(Severity::Dangerous, "another");
+    assert_eq!(left(&records, "d1", another), 1);
+}
+
+#[test]
 fn admission_records_the_maintainer_and_ends_the_block() {
     for records in [FakeRecords::default(), FakeRecords::broken("corrupt")] {
         memory(&records, "d")

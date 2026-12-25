@@ -85,6 +85,20 @@ fn merge<'a>(
     }
 }
 
+/// Turns the recorded block into an allowance for its digest and returns what
+/// had been shown; `None` when nothing is blocked. Failed checks stay
+/// unrememberable and are asked about again.
+pub fn allow(records: &dyn Records, base: &str) -> Result<Option<Approval>, String> {
+    let mut record = records.load(base)?;
+    let Some(block) = record.blocked.take() else {
+        return Ok(None);
+    };
+    let lasting = block.findings.iter().filter(|finding| finding.rememberable);
+    record.allowed = Some(merge(record.allowed.take(), &block.digest, lasting));
+    records.save(base, &record)?;
+    Ok(Some(block))
+}
+
 /// Once a package is admitted for good, its maintainer is the one to compare
 /// the next version with.
 pub fn admitted(
