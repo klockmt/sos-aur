@@ -1,5 +1,6 @@
 //! Checks AUR packages that paru builds and installs.
 
+pub mod builtin;
 pub mod checks;
 pub mod gate;
 pub mod judge;
@@ -7,10 +8,13 @@ pub mod makepkg;
 pub mod paru_args;
 pub mod paru_conf;
 pub mod private_dir;
+pub mod real_paru;
 pub mod sanitize;
 pub mod session;
+pub mod shim;
 pub mod srcinfo;
 pub mod summary;
+pub mod supervise;
 pub mod terminal;
 pub mod verdict;
 

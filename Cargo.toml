@@ -10,5 +10,9 @@ publish = false
 # Lets container tests force verdicts. Never enable it in a release build.
 test-checks = []
 
+[dependencies]
+# Catching signals without unsafe code.
+signal-hook = "0.4"
+
 [profile.release]
 strip = true

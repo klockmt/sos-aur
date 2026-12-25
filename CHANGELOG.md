@@ -16,3 +16,6 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The makepkg gate: one decision per package base and run, archives inspected
   after the build and when already cached, rejection on any internal error.
 - A `.SRCINFO` naming another package base is suspicious.
+- Running as `paru`: the real paru is called with the gate and `--nofailfast`,
+  keeping arguments, exit code and signals. Refused when Chroot mode or another
+  makepkg is configured. An explicit `--failfast` still applies.
