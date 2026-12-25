@@ -10,3 +10,4 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and archive. A check that fails counts as suspicious.
 - Questions on the terminal, default no. Control and direction characters from a
   package are escaped before printing.
+- Private per-run state and a summary of skipped packages with their reasons.

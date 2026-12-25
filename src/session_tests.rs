@@ -1,0 +1,101 @@
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+use crate::private_dir::PrivateDir;
+
+fn started(no_confirm: bool) -> (PrivateDir, Session) {
+    let dir = PrivateDir::create(&std::env::temp_dir()).expect("session dir");
+    let session = Session::start(dir.path(), no_confirm).expect("start");
+    (dir, session)
+}
+
+#[test]
+fn reopening_keeps_the_noconfirm_answer() {
+    for no_confirm in [true, false] {
+        let (dir, _) = started(no_confirm);
+        let reopened = Session::open(dir.path()).expect("open");
+        assert_eq!(reopened.no_confirm(), no_confirm);
+    }
+}
+
+#[test]
+fn a_missing_or_unprepared_directory_does_not_open() {
+    assert!(Session::open(Path::new("/nonexistent/session")).is_err());
+    let empty = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+    assert!(Session::open(empty.path()).is_err());
+}
+
+#[test]
+fn a_directory_others_can_enter_does_not_open() {
+    let (dir, _) = started(false);
+    fs::set_permissions(dir.path(), Permissions::from_mode(0o755)).expect("chmod");
+    assert!(Session::open(dir.path()).is_err());
+}
+
+#[test]
+fn a_tampered_state_file_does_not_open() {
+    let (dir, _) = started(false);
+    fs::write(dir.path().join("noconfirm"), "maybe").expect("write");
+    assert!(Session::open(dir.path()).is_err());
+}
+
+#[test]
+fn remembers_decisions_per_clone_directory() {
+    let (_dir, session) = started(false);
+    let good = Path::new("/clone/good");
+    let bad = Path::new("/clone/bad");
+    assert_eq!(session.decision(good).expect("read"), None);
+    session
+        .record_decision(good, Decision::Approved)
+        .expect("write");
+    session
+        .record_decision(bad, Decision::Rejected)
+        .expect("write");
+    assert_eq!(
+        session.decision(good).expect("read"),
+        Some(Decision::Approved)
+    );
+    assert_eq!(
+        session.decision(bad).expect("read"),
+        Some(Decision::Rejected)
+    );
+}
+
+#[test]
+fn a_decision_for_another_directory_or_garbled_is_an_error() {
+    let (dir, session) = started(false);
+    session
+        .record_decision(Path::new("/clone/good"), Decision::Approved)
+        .expect("write");
+    assert!(session.decision(Path::new("/other/good")).is_err());
+    fs::write(dir.path().join("decisions/good"), "yes\n/clone/good").expect("write");
+    assert!(session.decision(Path::new("/clone/good")).is_err());
+    assert!(session.decision(Path::new("/")).is_err());
+}
+
+#[test]
+fn remembers_the_listing() {
+    let (_dir, session) = started(false);
+    let base = Path::new("/clone/good");
+    assert_eq!(session.listing(base).expect("read"), None);
+    session
+        .record_listing(base, b"/a.pkg\n/a-debug.pkg\n")
+        .expect("write");
+    let listed = session.listing(base).expect("read").expect("present");
+    assert_eq!(listed, [Path::new("/a.pkg"), Path::new("/a-debug.pkg")]);
+}
+
+#[test]
+fn skips_accumulate_and_cannot_forge_lines() {
+    let (_dir, session) = started(false);
+    assert!(session.skips().expect("none").is_empty());
+    session
+        .record_skip("bad", "one\nfake\tline")
+        .expect("write");
+    session.record_skip("worse", "two").expect("write");
+    let skips = session.skips().expect("read");
+    assert_eq!(skips.len(), 2);
+    assert_eq!(skips[0].reason, "one\\u{a}fake\\u{9}line");
+    assert_eq!(skips[1].package_base, "worse");
+}
