@@ -1,0 +1,201 @@
+use std::cell::Cell;
+use std::fs;
+use std::rc::Rc;
+
+use super::*;
+use crate::checks::{ArchiveCheck, CheckError, RecipeCheck};
+use crate::private_dir::PrivateDir;
+use crate::test_fakes::{FakeMakepkg, FakeTerminal, report};
+use crate::verdict::Severity;
+
+const VERIFY: &str = "--verifysource -Af -Cc";
+const PREPARE: &str = "-ofA -C";
+const LIST: &str = "--packagelist --ignorearch";
+const BUILD: &str = "-feA --noconfirm --noprepare --holdver -c";
+
+/// Answers with a fixed severity and counts how often it ran.
+#[derive(Clone)]
+struct FakeCheck {
+    severity: Option<Severity>,
+    runs: Rc<Cell<usize>>,
+}
+
+impl FakeCheck {
+    fn new(severity: Option<Severity>) -> Self {
+        Self {
+            severity,
+            runs: Rc::default(),
+        }
+    }
+
+    fn answer(&self) -> Result<Report, CheckError> {
+        self.runs.set(self.runs.get() + 1);
+        Ok(self
+            .severity
+            .map_or_else(Report::default, |severity| report(severity, "odd")))
+    }
+}
+
+impl RecipeCheck for FakeCheck {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+    fn check(&self, _recipe: &Recipe<'_>) -> Result<Report, CheckError> {
+        self.answer()
+    }
+}
+
+impl ArchiveCheck for FakeCheck {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+    fn check(&self, _archives: &[PathBuf]) -> Result<Report, CheckError> {
+        self.answer()
+    }
+}
+
+/// A clone directory and a session, with fake makepkg and terminal.
+struct Run {
+    home: PrivateDir,
+    state: PrivateDir,
+    session: Session,
+    recipe: FakeCheck,
+    archive: FakeCheck,
+    terminal: FakeTerminal,
+    makepkg: FakeMakepkg,
+    stdout: Vec<u8>,
+}
+
+impl Run {
+    fn new(recipe: Option<Severity>, archive: Option<Severity>) -> Self {
+        let home = PrivateDir::create(&std::env::temp_dir()).expect("home");
+        let state = PrivateDir::create(&std::env::temp_dir()).expect("state");
+        let session = Session::start(state.path(), false).expect("session");
+        fs::create_dir(home.path().join("pkg")).expect("clone");
+        let listing = format!("{0}/pkg.tar\n{0}/pkg-debug.tar\n", home.path().display());
+        Self {
+            home,
+            state,
+            session,
+            recipe: FakeCheck::new(recipe),
+            archive: FakeCheck::new(archive),
+            terminal: FakeTerminal::default(),
+            makepkg: FakeMakepkg {
+                listing: listing.into_bytes(),
+                ..FakeMakepkg::default()
+            },
+            stdout: Vec::new(),
+        }
+    }
+
+    fn built(&self) {
+        fs::write(self.home.path().join("pkg.tar"), "").expect("archive");
+    }
+
+    fn call(&mut self, args: &str) -> i32 {
+        let args: Vec<OsString> = args.split(' ').map(OsString::from).collect();
+        let checks = Checks {
+            recipe: vec![Box::new(self.recipe.clone())],
+            archive: vec![Box::new(self.archive.clone())],
+        };
+        let mut gate = Gate {
+            session: &self.session,
+            checks: &checks,
+            terminal: &mut self.terminal,
+            makepkg: &mut self.makepkg,
+        };
+        gate.answer(&self.home.path().join("pkg"), &args, &mut self.stdout)
+    }
+
+    fn skips(&self) -> usize {
+        self.session.skips().expect("skips").len()
+    }
+}
+
+#[test]
+fn a_clean_package_gets_all_four_calls_and_one_recipe_check() {
+    let mut run = Run::new(None, None);
+    assert_eq!(
+        (run.call(VERIFY), run.call(PREPARE), run.call(LIST)),
+        (0, 0, 0)
+    );
+    run.built();
+    assert_eq!(run.call(BUILD), 0);
+    assert_eq!(run.makepkg.calls, [VERIFY, PREPARE, LIST, BUILD]);
+    assert_eq!(run.recipe.runs.get(), 1);
+    assert_eq!(run.stdout, run.makepkg.listing);
+    assert_eq!(run.skips(), 0);
+}
+
+#[test]
+fn a_dangerous_recipe_never_reaches_makepkg() {
+    let mut run = Run::new(Some(Severity::Dangerous), None);
+    assert_eq!((run.call(VERIFY), run.call(LIST)), (1, 1));
+    assert!(run.makepkg.calls.is_empty());
+    assert!(run.stdout.is_empty());
+    assert_eq!((run.recipe.runs.get(), run.skips()), (1, 1));
+}
+
+#[test]
+fn an_accepted_question_is_not_asked_again() {
+    let mut run = Run::new(Some(Severity::Suspicious), None);
+    run.terminal.answer = Some(true);
+    assert_eq!((run.call(VERIFY), run.call(PREPARE)), (0, 0));
+    assert_eq!(run.terminal.asked.len(), 1);
+}
+
+#[test]
+fn a_dangerous_archive_is_rejected_after_the_build() {
+    let mut run = Run::new(None, Some(Severity::Dangerous));
+    assert_eq!(run.call(LIST), 0);
+    assert_eq!(run.archive.runs.get(), 0);
+    run.built();
+    assert_eq!(run.call(BUILD), 1);
+    assert_eq!(run.skips(), 1);
+}
+
+#[test]
+fn a_cached_archive_is_rejected_at_the_listing_when_paru_starts_there() {
+    let mut run = Run::new(None, Some(Severity::Dangerous));
+    run.built();
+    assert_eq!(run.call(LIST), 1);
+    assert!(run.stdout.is_empty(), "paru must not learn the path");
+    assert_eq!(run.recipe.runs.get(), 1);
+}
+
+#[test]
+fn a_build_without_a_listing_or_without_archives_is_rejected() {
+    let mut unlisted = Run::new(None, None);
+    assert_eq!(unlisted.call(BUILD), 1);
+    assert!(unlisted.makepkg.calls.is_empty());
+    let mut empty = Run::new(None, None);
+    assert_eq!((empty.call(LIST), empty.call(BUILD)), (0, 1));
+    assert_eq!(empty.skips(), 1);
+}
+
+#[test]
+fn makepkg_failures_pass_through() {
+    let mut run = Run::new(None, None);
+    run.makepkg.status = 4;
+    assert_eq!((run.call(VERIFY), run.call(LIST)), (4, 4));
+    assert_eq!(run.skips(), 0);
+}
+
+#[test]
+fn broken_session_state_rejects() {
+    let mut run = Run::new(None, None);
+    fs::remove_dir_all(run.state.path().join("decisions")).expect("break");
+    assert_eq!(run.call(VERIFY), 1);
+    assert!(run.makepkg.calls.is_empty());
+}
+
+#[test]
+fn only_preparation_calls_do_not_build() {
+    let builds_with = |line: &str| {
+        let args: Vec<OsString> = line.split(' ').map(OsString::from).collect();
+        builds(&args)
+    };
+    assert!(!builds_with(VERIFY) && !builds_with(PREPARE));
+    assert!(builds_with(BUILD));
+    assert!(builds_with("--config /etc/makepkg.conf -feA"));
+}

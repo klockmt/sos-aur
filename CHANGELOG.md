@@ -13,3 +13,6 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Private per-run state and a summary of skipped packages with their reasons.
 - Detection of `Chroot` and `Makepkg` settings in paru's arguments and in
   paru.conf, includes followed.
+- The makepkg gate: one decision per package base and run, archives inspected
+  after the build and when already cached, rejection on any internal error.
+- A `.SRCINFO` naming another package base is suspicious.

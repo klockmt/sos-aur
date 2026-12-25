@@ -1,0 +1,175 @@
+//! Stands where paru expects makepkg. The recipe is decided before the first
+//! real call, which already runs PKGBUILD code; archives are inspected once
+//! they exist, including cached ones paru will not rebuild.
+
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::checks::{Checks, Recipe};
+use crate::judge::judge;
+use crate::makepkg::Makepkg;
+use crate::sanitize::printable;
+use crate::session::{Decision, Session, lines_as_paths};
+use crate::terminal::Terminal;
+use crate::verdict::Report;
+
+const REJECTED: i32 = 1;
+
+pub struct Gate<'a> {
+    pub session: &'a Session,
+    pub checks: &'a Checks,
+    pub terminal: &'a mut dyn Terminal,
+    pub makepkg: &'a mut dyn Makepkg,
+}
+
+/// One clone directory.
+struct Package<'a> {
+    dir: &'a Path,
+    base: &'a str,
+}
+
+impl Gate<'_> {
+    /// Answers one makepkg call from paru and returns the exit status.
+    /// Any internal error rejects the package.
+    pub fn answer(&mut self, dir: &Path, args: &[OsString], stdout: &mut dyn Write) -> i32 {
+        let Some(base) = dir.file_name().and_then(|name| name.to_str()) else {
+            let shown = printable(&dir.display().to_string());
+            self.terminal.tell(&format!(
+                "sos-aur: {shown}: not a package directory, rejected"
+            ));
+            return REJECTED;
+        };
+        let package = Package { dir, base };
+        self.handle(&package, args, stdout)
+            .unwrap_or_else(|error| self.fail(&package, &error))
+    }
+
+    fn handle(
+        &mut self,
+        package: &Package<'_>,
+        args: &[OsString],
+        stdout: &mut dyn Write,
+    ) -> io::Result<i32> {
+        if !self.admit(package)? {
+            return Ok(REJECTED);
+        }
+        if args.iter().any(|arg| arg == "--packagelist") {
+            return self.list(package, args, stdout);
+        }
+        self.call(package, args)
+    }
+
+    /// The recipe decision, taken once per run.
+    fn admit(&mut self, package: &Package<'_>) -> io::Result<bool> {
+        if let Some(decision) = self.session.decision(package.dir)? {
+            return Ok(decision == Decision::Approved);
+        }
+        let report = self.checks.recipe_report(&Recipe {
+            clone_dir: package.dir,
+            package_base: package.base,
+        });
+        self.settle(package, &report)
+    }
+
+    fn settle(&mut self, package: &Package<'_>, report: &Report) -> io::Result<bool> {
+        let no_confirm = self.session.no_confirm();
+        let outcome = judge(package.base, report, no_confirm, self.terminal);
+        let Err(reason) = outcome else {
+            self.session
+                .record_decision(package.dir, Decision::Approved)?;
+            return Ok(true);
+        };
+        self.session
+            .record_decision(package.dir, Decision::Rejected)?;
+        self.session.record_skip(package.base, &reason)?;
+        let name = printable(package.base);
+        self.terminal.tell(&format!("sos-aur: skipping {name}"));
+        Ok(false)
+    }
+
+    /// paru installs exactly what this prints, so it is checked before printing.
+    fn list(
+        &mut self,
+        package: &Package<'_>,
+        args: &[OsString],
+        stdout: &mut dyn Write,
+    ) -> io::Result<i32> {
+        let (status, listed) = self.makepkg.capture(args)?;
+        if status == 0 {
+            self.session.record_listing(package.dir, &listed)?;
+            if !self.inspect(package, &existing(lines_as_paths(&listed))?)? {
+                return Ok(REJECTED);
+            }
+        }
+        stdout.write_all(&listed)?;
+        stdout.flush()?;
+        Ok(status)
+    }
+
+    /// Any other call. After a listing it may have built the listed archives.
+    fn call(&mut self, package: &Package<'_>, args: &[OsString]) -> io::Result<i32> {
+        let listed = self.session.listing(package.dir)?;
+        let builds = builds(args);
+        if builds && listed.is_none() {
+            return Err(io::Error::other(
+                "build requested before any archive listing",
+            ));
+        }
+        let status = self.makepkg.run(args)?;
+        let Some(listed) = listed.filter(|_| status == 0) else {
+            return Ok(status);
+        };
+        let archives = existing(listed)?;
+        if builds && archives.is_empty() {
+            return Err(io::Error::other(
+                "the build left none of the listed archives",
+            ));
+        }
+        let admitted = self.inspect(package, &archives)?;
+        Ok(if admitted { status } else { REJECTED })
+    }
+
+    fn inspect(&mut self, package: &Package<'_>, archives: &[PathBuf]) -> io::Result<bool> {
+        if archives.is_empty() {
+            return Ok(true);
+        }
+        let report = self.checks.archive_report(archives);
+        self.settle(package, &report)
+    }
+
+    fn fail(&mut self, package: &Package<'_>, error: &io::Error) -> i32 {
+        let reason = format!("could not be checked: {error}");
+        let name = printable(package.base);
+        let shown = printable(&reason);
+        self.terminal
+            .tell(&format!("sos-aur: skipping {name}: {shown}"));
+        // Already rejecting; a failed record only loses the summary line.
+        let _ = self.session.record_skip(package.base, &reason);
+        REJECTED
+    }
+}
+
+/// Whether the call compiles and packages, as opposed to preparing sources.
+fn builds(args: &[OsString]) -> bool {
+    !args.iter().any(|arg| {
+        let arg = arg.to_string_lossy();
+        let prepares = ["--verifysource", "--nobuild", "--printsrcinfo"].contains(&&*arg);
+        prepares || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('o'))
+    })
+}
+
+/// makepkg also lists archives it may never create, such as `-debug`.
+fn existing(listed: Vec<PathBuf>) -> io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for path in listed {
+        if path.try_exists()? {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod tests;
