@@ -28,10 +28,10 @@ finished features.
   never clean.
 - `allow` covers one exact recipe digest. A changed recipe blocks again.
   It covers only the findings that were shown, and is stored per package base.
-- An answered question is not asked again while the finding is unchanged. An
-  answer is remembered only for suspicious findings and only with the exact
-  evidence it was given for; when a finding has no such evidence, it is tied to
-  the recipe digest.
+- An answered question is not asked again while the recipe is unchanged. An
+  answer is remembered only for suspicious findings, with their exact evidence
+  and the recipe digest. Any change to the recipe asks again, because traur shows
+  only the first line that matches a rule: a second payload would look the same.
 - Rejection is per package base. The rest of the upgrade continues, and the shim
   lists what was skipped and why at the end, because paru's own message names
   only the failed step.
@@ -79,6 +79,10 @@ rejected; there is no silent fallback to an unisolated build.
 - traur verdict: `Malicious` is dangerous; `Sketchy`, `Suspicious`, `Dangerous`
   and `Unknown` are suspicious; `Ok` and `Trusted` are clean. These are the
   tiers at which traur itself blocks, asks and continues.
+- Recipe files traur does not read: traur reads only the PKGBUILD, `.install` and
+  the files listed in `source`, so the others go through a second traur scan.
+  A file no scan can read is suspicious when it can hold code, and a notice when
+  it is plain media. Never silently clean.
 - Maintainer changed since the last approved install: suspicious.
 - Updated less than 24 hours ago: notice only.
 - Prebuilt binaries: official origin and matching published hash: notice.
@@ -127,6 +131,9 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   (demonstrated), or leave a process behind that replaces an archive after the
   inspection. The checks before the build are not affected, because no recipe
   code has run yet.
+- traur treats a failed download of its malicious-package list as "not listed".
+- traur's own pacman hook can ask again, even with `--noconfirm`, and a "no"
+  there aborts the whole transaction. It ignores `sos-aur allow`.
 - `/usr/bin/paru` called directly and `paru -U` on an existing archive are not
   checked.
 
