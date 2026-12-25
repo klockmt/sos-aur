@@ -27,7 +27,11 @@ finished features.
 - A check that fails (no network, tool missing, parse error) is suspicious,
   never clean.
 - `allow` covers one exact recipe digest. A changed recipe blocks again.
-- An answered question is not asked again while the finding is unchanged.
+  It covers only the findings that were shown, and is stored per package base.
+- An answered question is not asked again while the finding is unchanged. An
+  answer is remembered only for suspicious findings and only with the exact
+  evidence it was given for; when a finding has no such evidence, it is tied to
+  the recipe digest.
 - Rejection is per package base. The rest of the upgrade continues, and the shim
   lists what was skipped and why at the end, because paru's own message names
   only the failed step.
@@ -64,7 +68,9 @@ paru's `Chroot` mode does not use `--makepkg`: refuse to continue and say why.
 ## Checks
 
 **Before the build**
-- traur verdict.
+- traur verdict: `Malicious` is dangerous; `Sketchy`, `Suspicious`, `Dangerous`
+  and `Unknown` are suspicious; `Ok` and `Trusted` are clean. These are the
+  tiers at which traur itself blocks, asks and continues.
 - Maintainer changed since the last approved install: suspicious.
 - Updated less than 24 hours ago: notice only.
 - Prebuilt binaries: official origin and matching published hash: notice.
@@ -109,6 +115,11 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   compromised, is not detected.
 - Until v0.2, an attack the analysis does not recognize runs during the build
   with the user's file access.
+- Without build isolation, a recipe that attacks the gate itself can get past
+  the archive checks: its code can write into paru's pipe through `/proc`
+  (demonstrated), or leave a process behind that replaces an archive after the
+  inspection. The checks before the build are not affected, because no recipe
+  code has run yet.
 - `/usr/bin/paru` called directly and `paru -U` on an existing archive are not
   checked.
 
