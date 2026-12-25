@@ -20,6 +20,8 @@ const HOOK_FUNCTIONS: [&str; 6] = [
 pub struct TextFile {
     pub path: PathBuf,
     pub text: String,
+    /// Whether a dangerous result stands.
+    pub shell: bool,
 }
 
 /// How a copy is named, which is what picks traur's rules.

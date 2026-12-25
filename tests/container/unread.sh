@@ -164,3 +164,21 @@ real_srcinfo_payload() {
     without_terminal -S --noconfirm metadata
     expect_stopped metadata 'in local source file .SRCINFO'
 }
+
+# Only a shell file stays dangerous. The same payload under a neutral name is a
+# question, so --noconfirm still skips it; a shebang makes it dangerous.
+real_severity_by_kind() {
+    use_shim "$tested"
+    use_real_traur
+    publish plain 1
+    payload plain | add_file plain notes.txt
+    publish shebang 1
+    { echo '#!/usr/bin/env bash'; payload shebang; } | add_file shebang notes.txt
+    local base
+    for base in plain shebang; do
+        add_line "$base" 'build() { bash "$startdir/notes.txt"; }'
+    done
+    without_terminal -S --noconfirm plain shebang
+    expect_stopped plain 'plain is suspicious:'
+    expect_stopped shebang 'shebang is dangerous:'
+}

@@ -90,7 +90,7 @@ fn a_finding_without_a_name_gets_the_file_holding_its_line() {
 
 #[test]
 fn what_the_first_scan_said_is_not_repeated_unless_it_is_worse_now() {
-    let dir = recipe(&[("h", b"x")]);
+    let dir = recipe(&[("h.sh", b"x")]);
     let first = Report {
         findings: vec![finding("P-X", Severity::Suspicious, "first", "x")],
         ..Report::default()
@@ -175,4 +175,24 @@ fn two_files_with_the_same_line_each_get_their_own_finding() {
             "npm (in recipe file b.install)"
         ]
     );
+}
+
+#[test]
+fn only_a_shell_file_stays_dangerous() {
+    let files: [(&str, &[u8], Severity); 4] = [
+        ("helper.sh", b"x", Severity::Dangerous),
+        ("helper", b"#!/bin/bash\nx", Severity::Dangerous),
+        ("helper.txt", b"x", Severity::Suspicious),
+        (
+            "icon.png",
+            b"\x89PNG\r\n\x1a\nabcdefgh\n",
+            Severity::Suspicious,
+        ),
+    ];
+    for (name, bytes, expected) in files {
+        let dir = recipe(&[(name, bytes)]);
+        let scan = FakeScan::new(vec![finding("P-X", Severity::Dangerous, "m", "x")]);
+        let report = extended(dir.path(), Report::default(), &scan).expect("scan");
+        assert_eq!(report.findings[0].severity, expected, "{name}");
+    }
 }

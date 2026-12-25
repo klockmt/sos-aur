@@ -26,6 +26,7 @@ pub mod record;
 pub mod runner;
 pub mod sanitize;
 pub mod session;
+pub mod shell_file;
 pub mod shim;
 pub mod srcinfo;
 pub mod store;

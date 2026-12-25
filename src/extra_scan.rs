@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::private_dir::PrivateDir;
 use crate::recipe_files::{self, RecipeFiles};
 use crate::runner::Runner;
+use crate::shell_file;
 use crate::synthetic::{self, TextFile};
 use crate::unread_files::{self, Content};
 use crate::verdict::{Finding, Notice, Report, Severity};
@@ -78,11 +79,15 @@ fn place(sorted: &mut Sorted, path: &Path, shipped: bool, content: Content) {
     let name = path.display().to_string();
     let own = path == Path::new(OWN);
     match content {
-        Content::Text { text } if !own => sorted.add_text(path, text),
+        Content::Text { text } if !own => {
+            let shell = shell_file::is_shell(path, text.as_bytes());
+            sorted.add_text(path, text, shell);
+        }
         Content::Text { .. } | Content::ReadElsewhere => (),
         Content::Media { strings } => {
             sorted.media.push(name);
-            sorted.add_text(path, strings);
+            // No shebang: the file starts as an image.
+            sorted.add_text(path, strings, shell_file::is_shell(path, b""));
         }
         // Only a link leaving the recipe matters for traur's own file.
         Content::Unreadable {
@@ -98,11 +103,12 @@ fn place(sorted: &mut Sorted, path: &Path, shipped: bool, content: Content) {
 }
 
 impl Sorted {
-    fn add_text(&mut self, path: &Path, text: String) {
+    fn add_text(&mut self, path: &Path, text: String, shell: bool) {
         if !text.is_empty() {
             self.texts.push(TextFile {
                 path: path.into(),
                 text,
+                shell,
             });
         }
     }
@@ -119,8 +125,15 @@ fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     let names = synthetic::write(&dir, file).map_err(failed)?;
     let findings = scan(&dir)?.findings.into_iter();
     Ok(findings
-        .map(|found| restore(found, &names, &file.path))
+        .map(|found| restore(cap(found, file.shell), &names, &file.path))
         .collect())
+}
+
+fn cap(mut finding: Finding, shell: bool) -> Finding {
+    if !shell {
+        finding.severity = Severity::Suspicious;
+    }
+    finding
 }
 
 /// Puts the recipe's own name back. Install-script findings carry none.
