@@ -112,9 +112,7 @@ impl Gate<'_> {
         let listed = self.session.listing(package.dir)?;
         let builds = builds(args);
         if builds && listed.is_none() {
-            return Err(io::Error::other(
-                "build requested before any archive listing",
-            ));
+            return fault("build requested before any archive listing");
         }
         let status = self.makepkg.run(args)?;
         let Some(listed) = listed.filter(|_| status == 0) else {
@@ -122,9 +120,7 @@ impl Gate<'_> {
         };
         let archives = existing(listed)?;
         if builds && archives.is_empty() {
-            return Err(io::Error::other(
-                "the build left none of the listed archives",
-            ));
+            return fault("the build left none of the listed archives");
         }
         let admitted = self.inspect(package, &archives)?;
         Ok(if admitted { status } else { REJECTED })
@@ -148,6 +144,10 @@ impl Gate<'_> {
         let _ = self.session.record_skip(package.base, &reason);
         REJECTED
     }
+}
+
+fn fault<T>(message: &str) -> io::Result<T> {
+    Err(io::Error::other(message))
 }
 
 /// Whether the call compiles and packages, as opposed to preparing sources.

@@ -50,6 +50,10 @@ fn refuse_bypass(invocation: &Invocation, conf: &ParuConf) -> Result<(), String>
                 .into(),
         );
     }
+    refuse_makepkg(invocation, conf)
+}
+
+fn refuse_makepkg(invocation: &Invocation, conf: &ParuConf) -> Result<(), String> {
     let configured = conf.makepkg.as_deref();
     let own = configured.filter(|makepkg| !DEFAULT_MAKEPKG.contains(makepkg));
     if invocation.own_makepkg || own.is_some() {

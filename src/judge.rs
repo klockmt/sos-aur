@@ -12,10 +12,7 @@ pub fn judge(
     terminal: &mut dyn Terminal,
 ) -> Result<(), String> {
     let name = printable(package_base);
-    for notice in &report.notices {
-        let message = printable(&notice.message);
-        terminal.tell(&format!("sos-aur: {name}: note: {message}"));
-    }
+    show_notices(&name, report, terminal);
     match report.verdict() {
         Verdict::Clean => Ok(()),
         Verdict::Dangerous => {
@@ -24,6 +21,13 @@ pub fn judge(
         }
         Verdict::Suspicious => confirm(&name, report, no_confirm, terminal)
             .map_err(|why| format!("{}, {why}", reason("suspicious", report))),
+    }
+}
+
+fn show_notices(name: &str, report: &Report, terminal: &mut dyn Terminal) {
+    for notice in &report.notices {
+        let message = printable(&notice.message);
+        terminal.tell(&format!("sos-aur: {name}: note: {message}"));
     }
 }
 

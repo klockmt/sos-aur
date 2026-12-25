@@ -62,11 +62,7 @@ fn pass_on(status: ExitStatus) -> ExitCode {
 
 fn run_gate(args: &[OsString]) -> ExitCode {
     let mut terminal = Tty::default();
-    let opened = env::var_os(session::VARIABLE)
-        .ok_or_else(|| io::Error::other(format!("{} is not set", session::VARIABLE)))
-        .and_then(|root| Session::open(Path::new(&root)))
-        .and_then(|session| Ok((session, env::current_dir()?)));
-    let (session, dir) = match opened {
+    let (session, dir) = match gate_context() {
         Ok(found) => found,
         Err(error) => {
             terminal.tell(&format!("sos-aur: no usable session, rejected: {error}"));
@@ -83,6 +79,13 @@ fn run_gate(args: &[OsString]) -> ExitCode {
     ExitCode::from(u8::try_from(status).unwrap_or(1))
 }
 
+/// The run's session and the clone directory paru called us in.
+fn gate_context() -> io::Result<(Session, PathBuf)> {
+    let root = env::var_os(session::VARIABLE)
+        .ok_or_else(|| io::Error::other(format!("{} is not set", session::VARIABLE)))?;
+    Ok((Session::open(Path::new(&root))?, env::current_dir()?))
+}
+
 fn run_command(args: &[OsString]) -> ExitCode {
     let words: Vec<Option<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let outcome = match words[..] {
@@ -93,6 +96,10 @@ fn run_command(args: &[OsString]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    show(outcome)
+}
+
+fn show(outcome: Result<Vec<String>, String>) -> ExitCode {
     match outcome {
         Ok(lines) => {
             lines.iter().for_each(|line| println!("{line}"));

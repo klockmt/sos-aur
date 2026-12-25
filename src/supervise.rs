@@ -13,13 +13,7 @@ use signal_hook::iterator::Signals;
 const FORWARDED: [i32; 4] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM];
 
 pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
-    // Catching an ignored signal would also un-ignore it in the child (nohup).
-    let ignored = ignored_mask(&fs::read_to_string("/proc/self/status")?)?;
-    let caught: Vec<i32> = FORWARDED
-        .into_iter()
-        .filter(|signal| ignored & (1 << (signal - 1)) == 0)
-        .collect();
-    let mut signals = Signals::new(caught)?;
+    let mut signals = Signals::new(heeded()?)?;
     let handle = signals.handle();
     let mut child = command.spawn()?;
     let target = child.id();
@@ -34,6 +28,15 @@ pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
         eprintln!("sos-aur: signal forwarding stopped early");
     }
     status
+}
+
+/// Catching an ignored signal would also un-ignore it in the child (nohup).
+fn heeded() -> io::Result<Vec<i32>> {
+    let ignored = ignored_mask(&fs::read_to_string("/proc/self/status")?)?;
+    Ok(FORWARDED
+        .into_iter()
+        .filter(|signal| ignored & (1 << (signal - 1)) == 0)
+        .collect())
 }
 
 fn forward(signal: i32, target: u32) {
