@@ -15,7 +15,7 @@ use crate::runner::Runner;
 
 pub fn recipe_digest(dir: &Path, runner: &dyn Runner) -> Result<String, String> {
     let mut all = Sha256::new();
-    for relative in recipe_files::list(dir, runner)? {
+    for relative in recipe_files::list(dir, runner)?.all() {
         let path = dir.join(&relative);
         let (kind, content) =
             entry(&path).map_err(|error| format!("{}: {error}", path.display()))?;

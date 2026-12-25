@@ -10,6 +10,7 @@ pub mod check_command;
 pub mod checks;
 pub mod digest;
 pub mod enable;
+pub mod extra_scan;
 pub mod gate;
 pub mod git;
 pub mod judge;
@@ -30,11 +31,13 @@ pub mod srcinfo;
 pub mod store;
 pub mod summary;
 pub mod supervise;
+pub mod synthetic;
 pub mod terminal;
 #[cfg(feature = "test-checks")]
 mod test_checks;
 pub mod traur;
 pub mod traur_report;
+pub mod unread_files;
 pub mod verdict;
 
 #[cfg(test)]

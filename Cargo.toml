@@ -11,8 +11,8 @@ publish = false
 test-checks = []
 
 [dependencies]
-# Discarding typed-ahead input (tcflush) without unsafe code.
-rustix = { version = "1", default-features = false, features = ["std", "termios"] }
+# Discarding typed-ahead input and open flags without unsafe code.
+rustix = { version = "1", default-features = false, features = ["std", "termios", "fs"] }
 # The store, traur's report and the AUR RPC.
 serde_json = "1"
 # The recipe digest.

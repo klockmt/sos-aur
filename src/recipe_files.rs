@@ -21,26 +21,59 @@ use crate::srcinfo;
 const MAX_FILES: usize = 20_000;
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Paths relative to `dir`, in a stable order.
-pub fn list(dir: &Path, runner: &dyn Runner) -> Result<BTreeSet<PathBuf>, String> {
+/// Paths relative to the clone, in a stable order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RecipeFiles {
+    /// What an AUR push can ship. Without git, everything.
+    pub tracked: BTreeSet<PathBuf>,
+    pub untracked: BTreeSet<PathBuf>,
+}
+
+impl RecipeFiles {
+    pub fn all(&self) -> BTreeSet<PathBuf> {
+        self.tracked.union(&self.untracked).cloned().collect()
+    }
+}
+
+pub fn list(dir: &Path, runner: &dyn Runner) -> Result<RecipeFiles, String> {
     let has_git = dir
         .join(".git")
         .try_exists()
         .map_err(|error| format!("{}: {error}", dir.display()))?;
-    let (mut files, downloads) = if has_git {
-        (tracked(dir, runner)?, Some(downloads(dir)?))
-    } else {
-        (BTreeSet::new(), None)
-    };
+    let (files, downloads) = from_git(dir, runner, has_git)?;
     let skip = |name: &OsStr| {
         name == ".git"
             || downloads
                 .as_ref()
                 .is_some_and(|names| is_output(name, names))
     };
-    walk(dir, Path::new(""), &skip, &mut files)
+    let mut found = BTreeSet::new();
+    walk(dir, Path::new(""), &skip, &mut found)
         .map_err(|error| format!("{}: {error}", dir.display()))?;
-    Ok(files)
+    Ok(split(files, found, has_git))
+}
+
+/// The tracked files and the names of the downloads, when git can tell.
+fn from_git(
+    dir: &Path,
+    runner: &dyn Runner,
+    has_git: bool,
+) -> Result<(BTreeSet<PathBuf>, Option<Vec<String>>), String> {
+    if !has_git {
+        return Ok((BTreeSet::new(), None));
+    }
+    Ok((tracked(dir, runner)?, Some(downloads(dir)?)))
+}
+
+fn split(tracked: BTreeSet<PathBuf>, found: BTreeSet<PathBuf>, has_git: bool) -> RecipeFiles {
+    if !has_git {
+        return RecipeFiles {
+            tracked: found,
+            untracked: BTreeSet::new(),
+        };
+    }
+    let untracked = found.difference(&tracked).cloned().collect();
+    RecipeFiles { tracked, untracked }
 }
 
 fn tracked(dir: &Path, runner: &dyn Runner) -> Result<BTreeSet<PathBuf>, String> {

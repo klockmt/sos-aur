@@ -15,6 +15,7 @@ fn recipe(files: &[&str]) -> PrivateDir {
 fn listed(dir: &Path, runner: &FakeRunner) -> Vec<String> {
     list(dir, runner)
         .expect("list")
+        .all()
         .iter()
         .map(|path| path.display().to_string())
         .collect()
@@ -65,6 +66,15 @@ fn a_tracked_file_counts_wherever_it_lies() {
         listed(dir.path(), &git),
         ["PKGBUILD", "gone", "src/shipped.sh"]
     );
+}
+
+#[test]
+fn tells_what_git_tracks_from_what_it_does_not() {
+    let dir = recipe(&[".git/config", "PKGBUILD", "extra.sh"]);
+    let git = FakeRunner::answering(0, "PKGBUILD\0");
+    let files = list(dir.path(), &git).expect("list");
+    assert_eq!(files.tracked, BTreeSet::from(["PKGBUILD".into()]));
+    assert_eq!(files.untracked, BTreeSet::from(["extra.sh".into()]));
 }
 
 #[test]

@@ -6,6 +6,8 @@ aur.py append NAME LINE
 aur.py set NAME FIELD JSON
 aur.py add-source NAME
 aur.py scriptlet NAME LINE
+aur.py add-file NAME PATH      (content on stdin)
+aur.py add-link NAME PATH TARGET
 aur.py serve
 """
 
@@ -120,6 +122,28 @@ def scriptlet(name, line):
     git(bare, "update-server-info")
 
 
+def add_file(name, path):
+    """Commits one more file to a published recipe."""
+    work = ROOT / "work" / name
+    (work / path).parent.mkdir(parents=True, exist_ok=True)
+    (work / path).write_bytes(sys.stdin.buffer.read())
+    push_path(name, path)
+
+
+def add_link(name, path, target):
+    """Commits a symlink to a published recipe."""
+    (ROOT / "work" / name / path).symlink_to(target)
+    push_path(name, path)
+
+
+def push_path(name, path):
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    git(work, "add", "-f", path)
+    git(work, "commit", "-q", "-m", path)
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
 def set_field(name, field, value):
     """Changes what the RPC says about a published package."""
     catalog = json.loads(CATALOG.read_text())
@@ -201,6 +225,10 @@ if __name__ == "__main__":
         add_source(*args)
     elif command == "scriptlet":
         scriptlet(*args)
+    elif command == "add-file":
+        add_file(*args)
+    elif command == "add-link":
+        add_link(*args)
     elif command == "set":
         set_field(*args)
     elif command == "rename-base":

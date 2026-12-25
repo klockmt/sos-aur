@@ -23,7 +23,10 @@ readonly scenarios=(
     real_maintainer_not_admitted real_orphaned_and_recent real_rpc_down
     real_remembered_answer real_changed_evidence real_block_then_allow
     real_block_archive_then_allow real_check_command real_hostile_names
-    real_real_traur real_real_traur_hook
+    real_real_traur real_real_traur_hook real_unlisted_script
+    real_oversized_script real_disguised_files real_harmless_files
+    real_unreadable_files real_second_scan_fails real_old_download_left
+    real_media_polyglot real_srcinfo_payload
 )
 
 run() {

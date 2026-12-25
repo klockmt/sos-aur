@@ -234,6 +234,8 @@ failfast_overridden() {
 source /tests/real.sh
 # shellcheck source=tests/container/recipe.sh
 source /tests/recipe.sh
+# shellcheck source=tests/container/unread.sh
+source /tests/unread.sh
 
 setup >/dev/null || exit 2
 "$@"
