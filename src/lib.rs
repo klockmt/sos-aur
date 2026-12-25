@@ -11,6 +11,7 @@ pub mod paru_args;
 pub mod paru_conf;
 pub mod private_dir;
 pub mod real_paru;
+pub mod runner;
 pub mod sanitize;
 pub mod session;
 pub mod shim;
