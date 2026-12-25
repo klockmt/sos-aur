@@ -38,15 +38,21 @@ impl RecipeCheck for AurInfo {
             .rpc
             .base(base, &names(base, &text))
             .map_err(CheckError)?;
+        Ok(self.compare(base, &found))
+    }
+}
+
+impl AurInfo {
+    fn compare(&self, base: &str, found: &[AurPackage]) -> Report {
         let record = self.records.load(base);
         let recorded = record.as_ref().ok().and_then(|r| r.maintainer.clone());
-        let mut report = assess(&found, recorded.as_deref(), self.now);
+        let mut report = assess(found, recorded.as_deref(), self.now);
         if let Err(why) = record {
             report
                 .notices
                 .push(notice(format!("nothing remembered counts: {why}")));
         }
-        Ok(report)
+        report
     }
 }
 

@@ -43,6 +43,13 @@ fn findings(value: &Value) -> Result<Report, String> {
     let Some(severity) = severity(tier)? else {
         return Ok(Report::default());
     };
+    Ok(Report {
+        findings: flagged(tier, severity, signals)?,
+        ..Report::default()
+    })
+}
+
+fn flagged(tier: &str, severity: Severity, signals: &[Value]) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
     for signal in signals {
         // Facts and provenance add nothing to the tier, and some change from
@@ -54,10 +61,7 @@ fn findings(value: &Value) -> Result<Report, String> {
     if findings.is_empty() {
         findings.push(summary(tier, severity));
     }
-    Ok(Report {
-        findings,
-        ..Report::default()
-    })
+    Ok(findings)
 }
 
 fn finding(signal: &Value, severity: Severity) -> Result<Finding, String> {

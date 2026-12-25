@@ -53,19 +53,21 @@ pub fn read(args: &[OsString]) -> Invocation {
             break;
         }
         if let Some(url) = url_option(&arg, &mut invocation.aur) {
-            *url = arg.split_once('=').map_or_else(
-                || args.next().map(|value| value.into_owned()),
-                |(_, value)| Some(value.to_string()),
-            );
+            let attached = arg.split_once('=').map(|(_, value)| value.to_string());
+            *url = attached.or_else(|| args.next().map(|value| value.into_owned()));
         } else if let Some(long) = arg.strip_prefix("--") {
             read_long(long, &mut invocation, &mut operation);
         } else if let Some(cluster) = arg.strip_prefix('-') {
             read_short(cluster, &mut operation);
         }
     }
-    let lookup_only = operation.sync && operation.lookup && !operation.upgrade;
-    invocation.may_build = !operation.inert && !lookup_only;
+    invocation.may_build = may_build(&operation);
     invocation
+}
+
+fn may_build(operation: &Operation) -> bool {
+    let lookup_only = operation.sync && operation.lookup && !operation.upgrade;
+    !operation.inert && !lookup_only
 }
 
 /// Where the value of a URL option goes, when `arg` is one.

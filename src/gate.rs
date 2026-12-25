@@ -105,21 +105,26 @@ impl Gate<'_> {
             base: package.base,
             digest,
         });
-        let (report, accepted) = match &memory {
-            Some(memory) => memory.uncovered(report),
-            None => (report, 0),
-        };
-        if accepted > 0 {
-            let name = printable(package.base);
-            self.terminal.tell(&format!(
-                "sos-aur: {name}: {accepted} finding(s) accepted before for this recipe"
-            ));
-        }
+        let report = self.without_accepted(memory.as_ref(), report);
         let no_confirm = self.session.no_confirm();
         match judge(package.base, &report, no_confirm, self.terminal) {
             Ok(admitted) => self.accept(package, memory.as_ref(), admitted, &report),
             Err(reason) => self.reject(package, memory.as_ref(), &report, &reason),
         }
+    }
+
+    fn without_accepted(&mut self, memory: Option<&Memory<'_>>, report: Report) -> Report {
+        let Some(memory) = memory else {
+            return report;
+        };
+        let (report, accepted) = memory.uncovered(report);
+        if accepted > 0 {
+            let name = printable(memory.base);
+            self.terminal.tell(&format!(
+                "sos-aur: {name}: {accepted} finding(s) accepted before for this recipe"
+            ));
+        }
+        report
     }
 
     fn accept(
@@ -200,11 +205,7 @@ impl Gate<'_> {
             return Ok(status);
         };
         let archives = existing(&listed)?;
-        // paru would install a listed file that only appears after this check.
-        let unbuilt = listed
-            .iter()
-            .any(|path| !listing::is_debug(path) && !archives.contains(path));
-        if builds && (archives.is_empty() || unbuilt) {
+        if builds && (archives.is_empty() || unbuilt(&listed, &archives)) {
             return fault("the build did not create every listed archive");
         }
         let admitted = self.inspect(package, &archives)?;
@@ -249,6 +250,13 @@ impl Gate<'_> {
         let _ = self.session.record_skip(package.base, &reason);
         REJECTED
     }
+}
+
+/// paru would install a listed file that only appears after this check.
+fn unbuilt(listed: &[PathBuf], archives: &[PathBuf]) -> bool {
+    listed
+        .iter()
+        .any(|path| !listing::is_debug(path) && !archives.contains(path))
 }
 
 fn fault<T>(message: &str) -> io::Result<T> {

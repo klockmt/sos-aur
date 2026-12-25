@@ -20,6 +20,14 @@ use crate::sanitize::printable;
 use crate::verdict::{Report, Verdict};
 
 const CLONE_TIMEOUT: Duration = Duration::from_secs(120);
+/// `--` last: what follows is never an option.
+const CLONE: [&str; 5] = [
+    "clone",
+    "--quiet",
+    "--no-recurse-submodules",
+    "--template=",
+    "--",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checked {
@@ -38,16 +46,25 @@ pub fn check(
         return Err(format!("{name:?} is not a package name"));
     }
     let base = resolve_base(name, outside)?;
+    examine(&base, git_url, outside, checks)
+}
+
+fn examine(
+    base: &str,
+    git_url: &str,
+    outside: &Outside,
+    checks: &Checks,
+) -> Result<Checked, String> {
     let dir = PrivateDir::create(&env::temp_dir())
         .map_err(|error| format!("no temporary directory: {error}"))?;
-    let clone_dir = dir.path().join(&base);
-    clone(outside, git_url, &base, &clone_dir)?;
+    let clone_dir = dir.path().join(base);
+    clone(outside, git_url, base, &clone_dir)?;
     let digest = recipe_digest(&clone_dir, outside.runner.as_ref());
     let report = checks.recipe_report(&Recipe {
         clone_dir: &clone_dir,
-        package_base: &base,
+        package_base: base,
     });
-    Ok(conclude(&base, &report, digest, outside))
+    Ok(conclude(base, &report, digest, outside))
 }
 
 /// A split package is cloned under its base, which the RPC knows.
@@ -66,20 +83,10 @@ fn resolve_base(name: &str, outside: &Outside) -> Result<String, String> {
 fn clone(outside: &Outside, git_url: &str, base: &str, into: &Path) -> Result<(), String> {
     let plain_http = transport(git_url)? == Transport::Loopback;
     let url = join(git_url, &format!("{base}.git"));
-    let options = [
-        "clone",
-        "--quiet",
-        "--no-recurse-submodules",
-        "--template=",
-        "--",
-    ];
-    let mut args: Vec<_> = options.map(Into::into).to_vec();
+    let mut args: Vec<OsString> = CLONE.map(Into::into).to_vec();
     args.extend([url.clone().into(), into.as_os_str().to_owned()]);
-    let output = outside.runner.run(&git::call::<Vec<OsString>, OsString>(
-        args,
-        plain_http,
-        CLONE_TIMEOUT,
-    ))?;
+    let call = git::call(args, plain_http, CLONE_TIMEOUT);
+    let output = outside.runner.run(&call)?;
     if output.status != 0 {
         let why = String::from_utf8_lossy(&output.stderr);
         return Err(format!("cannot clone {url}: {}", why.trim()));
@@ -103,33 +110,41 @@ fn conclude(
         .iter()
         .map(|notice| format!("sos-aur: {name}: note: {}", printable(&notice.message)))
         .collect();
-    lines.push(match verdict {
-        Verdict::Clean => {
-            format!("sos-aur: {name}: clean: nothing known was found, which is not proof of safety")
-        }
-        Verdict::Suspicious => describe(&name, "suspicious", report),
-        Verdict::Dangerous => describe(&name, "dangerous", report),
-    });
+    lines.push(finding_lines(&name, report));
     if verdict == Verdict::Dangerous {
         lines.push(record_block(base, report, digest, outside));
     }
     Checked { verdict, lines }
 }
 
+fn finding_lines(name: &str, report: &Report) -> String {
+    match report.verdict() {
+        Verdict::Clean => {
+            format!("sos-aur: {name}: clean: nothing known was found, which is not proof of safety")
+        }
+        Verdict::Suspicious => describe(name, "suspicious", report),
+        Verdict::Dangerous => describe(name, "dangerous", report),
+    }
+}
+
+fn save_block(base: &str, digest: &str, report: &Report, outside: &Outside) -> Result<(), String> {
+    let records = outside.records.as_ref();
+    Memory {
+        records,
+        base,
+        digest,
+    }
+    .blocked(report)
+}
+
+/// Returns what to tell the user about allowing it.
 fn record_block(
     base: &str,
     report: &Report,
     digest: Result<String, String>,
     outside: &Outside,
 ) -> String {
-    let saved = digest.and_then(|digest| {
-        let memory = Memory {
-            records: outside.records.as_ref(),
-            base,
-            digest: &digest,
-        };
-        memory.blocked(report)
-    });
+    let saved = digest.and_then(|digest| save_block(base, &digest, report, outside));
     let name = printable(base);
     match saved {
         Ok(()) => format!(

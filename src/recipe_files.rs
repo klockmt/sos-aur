@@ -74,19 +74,20 @@ fn download_name(source: &str) -> Option<String> {
     if !url.contains("://") && !url.starts_with("lp:") {
         return None;
     }
-    if let Some(name) = renamed {
-        return Some(name.to_string());
-    }
+    Some(renamed.map_or_else(|| url_file_name(url), str::to_string))
+}
+
+fn url_file_name(url: &str) -> String {
     let scheme = url.split(['+', ':']).next().unwrap_or_default();
     let last = |text: &str| text.rsplit('/').next().unwrap_or_default().to_string();
     if !["git", "svn", "hg", "bzr", "lp"].contains(&scheme) {
-        return Some(last(url));
+        return last(url);
     }
     let bare = url.split(['#', '?']).next().unwrap_or_default();
     let name = last(bare.strip_suffix('/').unwrap_or(bare));
     let name = name.strip_prefix("lp:").unwrap_or(&name);
     let end = name.find(".git").filter(|_| scheme == "git");
-    Some(name[..end.unwrap_or(name.len())].to_string())
+    name[..end.unwrap_or(name.len())].to_string()
 }
 
 fn is_output(name: &OsStr, downloads: &[String]) -> bool {
@@ -110,20 +111,25 @@ fn walk(
 ) -> io::Result<()> {
     for entry in fs::read_dir(root.join(below))? {
         let entry = entry?;
-        let name = entry.file_name();
+        let (name, is_dir) = (entry.file_name(), entry.file_type()?.is_dir());
         let top = below.as_os_str().is_empty();
-        if name == ".git" && entry.file_type()?.is_dir() || top && skip(&name) {
+        if name == ".git" && is_dir || top && skip(&name) {
             continue;
         }
         let path = below.join(name);
-        if entry.file_type()?.is_dir() {
+        if is_dir {
             walk(root, &path, skip, files)?;
         } else {
-            files.insert(path);
+            add(files, path)?;
         }
-        if files.len() > MAX_FILES {
-            return Err(io::Error::other(format!("more than {MAX_FILES} files")));
-        }
+    }
+    Ok(())
+}
+
+fn add(files: &mut BTreeSet<PathBuf>, path: PathBuf) -> io::Result<()> {
+    files.insert(path);
+    if files.len() > MAX_FILES {
+        return Err(io::Error::other(format!("more than {MAX_FILES} files")));
     }
     Ok(())
 }

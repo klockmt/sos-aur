@@ -5,6 +5,7 @@ use crate::approval;
 use crate::aur_rpc::AurRpc;
 use crate::judge::describe;
 use crate::package_name;
+use crate::record::Approval;
 use crate::sanitize::printable;
 use crate::store::Records;
 use crate::verdict::Report;
@@ -21,18 +22,22 @@ pub fn allow(name: &str, records: &dyn Records, rpc: &AurRpc) -> Result<Vec<Stri
             "nothing is blocked for {shown}; `sos-aur check {shown}` shows and records what is"
         ));
     };
+    Ok(allowed_lines(&shown, block))
+}
+
+fn allowed_lines(name: &str, block: Approval) -> Vec<String> {
     let digest: String = block.digest.chars().take(12).collect();
     let report = Report {
         findings: block.findings,
         ..Report::default()
     };
-    Ok(vec![
-        describe(&shown, "allowed despite this", &report),
+    vec![
+        describe(name, "allowed despite this", &report),
         format!(
             "These findings pass for recipe {} only; a changed recipe blocks again.",
             printable(&digest)
         ),
-    ])
+    ]
 }
 
 /// `name` itself when it has a block, else its package base.

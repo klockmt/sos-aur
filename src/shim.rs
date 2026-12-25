@@ -82,12 +82,9 @@ fn run_gated(
     urls: Option<AurUrls>,
 ) -> Result<ExitStatus, String> {
     let failed = |error: std::io::Error| format!("cannot run {}: {error}", paru.display());
-    let dir =
-        PrivateDir::create(&session_parent(env::var_os("XDG_RUNTIME_DIR"))).map_err(failed)?;
-    let session = Session::start(dir.path(), no_confirm).map_err(failed)?;
-    if let Some(urls) = urls {
-        session.record_aur(&urls).map_err(failed)?;
-    }
+    let parent = session_parent(env::var_os("XDG_RUNTIME_DIR"));
+    let dir = PrivateDir::create(&parent).map_err(failed)?;
+    let session = prepare(dir.path(), no_confirm, urls).map_err(failed)?;
     let gate = dir.path().join(GATE_NAME);
     symlink(own, &gate).map_err(failed)?;
     let mut command = Command::new(paru);
@@ -97,6 +94,14 @@ fn run_gated(
     let status = supervise::run(&mut command).map_err(failed)?;
     report(&session);
     Ok(status)
+}
+
+fn prepare(root: &Path, no_confirm: bool, urls: Option<AurUrls>) -> std::io::Result<Session> {
+    let session = Session::start(root, no_confirm)?;
+    if let Some(urls) = urls {
+        session.record_aur(&urls)?;
+    }
+    Ok(session)
 }
 
 /// Ours go first, so the user's come later and nothing after `--` is moved.

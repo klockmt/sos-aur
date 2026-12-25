@@ -55,19 +55,21 @@ pub fn transport(url: &str) -> Result<Transport, String> {
     if url.starts_with("https://") {
         return Ok(Transport::Https);
     }
-    let authority = url.strip_prefix("http://").ok_or_else(refused)?;
-    let authority = authority
-        .split(['/', '?', '#', '\\'])
-        .next()
-        .unwrap_or_default();
-    let host = match authority.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
-        _ => authority,
-    };
-    if ["127.0.0.1", "localhost", "[::1]"].contains(&host) {
+    let rest = url.strip_prefix("http://").ok_or_else(refused)?;
+    if ["127.0.0.1", "localhost", "[::1]"].contains(&host(rest)) {
         return Ok(Transport::Loopback);
     }
     Err(refused())
+}
+
+/// The host of what follows `http://`. User names are left in, so they never
+/// match a loopback name.
+fn host(rest: &str) -> &str {
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => authority,
+    }
 }
 
 #[cfg(test)]
