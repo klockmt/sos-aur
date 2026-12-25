@@ -19,3 +19,5 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Running as `paru`: the real paru is called with the gate and `--nofailfast`,
   keeping arguments, exit code and signals. Refused when Chroot mode or another
   makepkg is configured. An explicit `--failfast` still applies.
+- `sos-aur enable` and `disable` create and remove the `paru` link in
+  `~/.local/bin`, warn when it would not be reached, and accept `DRY_RUN=1`.

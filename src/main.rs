@@ -4,9 +4,10 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
 
+use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
 use sos_aur::session::{self, Session};
@@ -83,8 +84,45 @@ fn run_gate(args: &[OsString]) -> ExitCode {
 }
 
 fn run_command(args: &[OsString]) -> ExitCode {
-    eprintln!("sos-aur: unknown command {args:?}");
-    ExitCode::from(2)
+    let words: Vec<Option<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    let outcome = match words[..] {
+        [Some("enable")] => with_setup(|setup| setup.enable()),
+        [Some("disable")] => with_setup(|setup| setup.disable()),
+        _ => {
+            eprintln!("sos-aur: got {args:?}, usage: sos-aur enable|disable");
+            return ExitCode::from(2);
+        }
+    };
+    match outcome {
+        Ok(lines) => {
+            lines.iter().for_each(|line| println!("{line}"));
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("sos-aur: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Fills in the setup from the process environment.
+fn with_setup(
+    action: impl FnOnce(&Setup<'_>) -> Result<Vec<String>, String>,
+) -> Result<Vec<String>, String> {
+    let own = env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(|error| format!("cannot find our own program: {error}"))?;
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .ok_or("HOME is not set to an absolute directory")?;
+    let search_path = env::var_os("PATH").unwrap_or_default();
+    action(&Setup {
+        bin_dir: home.join(".local/bin"),
+        own: &own,
+        search_path: &search_path,
+        dry_run: env::var_os("DRY_RUN").is_some_and(|value| value == "1"),
+    })
 }
 
 #[cfg(test)]

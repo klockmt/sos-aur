@@ -2,6 +2,7 @@
 
 pub mod builtin;
 pub mod checks;
+pub mod enable;
 pub mod gate;
 pub mod judge;
 pub mod makepkg;
