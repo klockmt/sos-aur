@@ -11,3 +11,5 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Questions on the terminal, default no. Control and direction characters from a
   package are escaped before printing.
 - Private per-run state and a summary of skipped packages with their reasons.
+- Detection of `Chroot` and `Makepkg` settings in paru's arguments and in
+  paru.conf, includes followed.
