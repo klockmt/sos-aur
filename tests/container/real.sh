@@ -10,6 +10,9 @@ readonly installed=/usr/bin/sos-aur
 use_shim() {
     "$1" enable >/dev/null 2>&1 || fail "enable failed"
     export PATH="$HOME/.local/bin:$PATH"
+    # A stand-in until a scenario installs the real one.
+    mkdir -p /tmp/fake && cp "$here/fake-traur" /tmp/fake/traur
+    export PATH="$PATH:/tmp/fake"
     export SOSAUR_TEST_EVENTS=$events
     hash -r
 }
@@ -409,4 +412,59 @@ real_terminate() {
     expect_status 143
     ! pgrep -x paru >/dev/null || fail "paru survived"
     expect_no_session
+}
+
+# The tiers traur itself continues, asks and blocks at.
+real_traur_tiers() {
+    use_shim "$tested"
+    local base
+    for base in trusted sketchy suspicious dangerous unknown malicious; do
+        publish "$base" 1
+    done
+    export FAKE_TRAUR='trusted:trusted sketchy:sketchy suspicious:suspicious
+        dangerous:dangerous unknown:unknown malicious:malicious'
+    without_terminal -S --noconfirm good trusted sketchy suspicious dangerous \
+        unknown malicious
+    expect_status 1
+    expect_version good 1-1
+    expect_version trusted 1-1
+    for base in sketchy suspicious dangerous unknown; do
+        expect_absent "$base"
+        expect_output "  $base: suspicious: traur: fake $base, not asked"
+        expect_no_marker "$base-1.sourced"
+    done
+    expect_absent malicious
+    expect_output '  malicious: dangerous: traur: fake malicious'
+    expect_output '[F-FLAG] traur: fake malicious'
+    expect_no_marker malicious-1.sourced
+}
+
+# Without an answer from traur nothing is clean.
+real_traur_failures() {
+    use_shim "$tested"
+    local base
+    for base in broken incomplete schema crash; do publish "$base" 1; done
+    export FAKE_TRAUR='broken:broken incomplete:incomplete schema:schema crash:crash'
+    without_terminal -S --noconfirm good broken incomplete schema crash
+    expect_status 1
+    expect_version good 1-1
+    for base in broken incomplete schema crash; do
+        expect_absent "$base"
+        expect_output "  $base: suspicious: the traur check failed, not asked"
+        expect_no_marker "$base-1.sourced"
+    done
+    expect_output 'bad JSON'
+    expect_output 'expected complete'
+    expect_output 'schema_version 3'
+    expect_output 'traur said: traur: boom'
+}
+
+real_traur_missing() {
+    use_shim "$tested"
+    rm /tmp/fake/traur
+    without_terminal -S --noconfirm good
+    expect_status 1
+    expect_absent good
+    expect_output 'traur is not installed'
+    expect_no_marker good-1.sourced
 }

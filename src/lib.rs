@@ -27,6 +27,8 @@ pub mod supervise;
 pub mod terminal;
 #[cfg(feature = "test-checks")]
 mod test_checks;
+pub mod traur;
+pub mod traur_report;
 pub mod verdict;
 
 #[cfg(test)]

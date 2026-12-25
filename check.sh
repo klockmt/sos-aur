@@ -9,6 +9,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --quiet
 cargo test --locked --quiet --all-features
 shellcheck -x check.sh tests/container/{run,gate,scenarios,lib,real}.sh
+python -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' tests/container/fake-traur
 # The release binary must not know how to force a verdict.
 cargo build --locked --release --quiet
 if grep -qa SOSAUR_TEST target/release/sos-aur; then

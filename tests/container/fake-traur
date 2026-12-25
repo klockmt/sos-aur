@@ -1,0 +1,39 @@
+#!/usr/bin/python
+"""Stand-in for `traur scan --dir DIR --json`.
+
+FAKE_TRAUR holds `base:mode` words. A mode is a tier in lower case, or broken,
+incomplete, schema or crash. Without a word the recipe is Ok. The matched line
+is the last PKGBUILD line holding "#flag".
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[sys.argv.index("--dir") + 1])
+modes = dict(w.split(":", 1) for w in os.environ.get("FAKE_TRAUR", "").split())
+mode = modes.get(directory.name, "ok")
+
+if events := os.environ.get("SOSAUR_TEST_EVENTS"):
+    with open(events, "a") as log:
+        log.write(f"traur {directory.name}\n")
+
+if mode == "broken":
+    print('{"tier": "Ok"')
+    sys.exit(0)
+if mode == "crash":
+    sys.exit("traur: boom")
+
+lines = (directory / "PKGBUILD").read_text().splitlines()
+flagged = [line for line in lines if "#flag" in line]
+signal = {"id": "F-FLAG", "role": "Capability", "description": f"fake {mode}"}
+if flagged:
+    signal["matched_line"] = flagged[-1]
+clean = mode in ("ok", "trusted", "incomplete", "schema")
+print(json.dumps({
+    "schema_version": 3 if mode == "schema" else 2,
+    "status": "incomplete" if mode == "incomplete" else "complete",
+    "tier": "Ok" if clean else mode.capitalize(),
+    "signals": [] if clean else [signal],
+}))

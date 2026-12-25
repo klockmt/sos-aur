@@ -6,10 +6,12 @@ use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
+use std::rc::Rc;
 
 use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
+use sos_aur::runner::SystemRunner;
 use sos_aur::session::{self, Session};
 use sos_aur::terminal::{Terminal, Tty};
 use sos_aur::{builtin, shim};
@@ -71,7 +73,7 @@ fn run_gate(args: &[OsString]) -> ExitCode {
     };
     let mut gate = Gate {
         session: &session,
-        checks: &builtin::checks(),
+        checks: &builtin::checks(Rc::new(SystemRunner::from_env())),
         terminal: &mut terminal,
         makepkg: &mut SystemMakepkg,
     };
