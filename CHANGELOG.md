@@ -30,3 +30,4 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.
+- Input typed before a question is discarded, so it cannot approve a package.

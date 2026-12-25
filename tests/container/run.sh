@@ -18,7 +18,7 @@ readonly scenarios=(
     real_noconfirm real_no_terminal real_check_error real_failfast
     real_chroot_refused real_makepkg_refused real_passthrough real_recursion
     real_enable real_release real_local_repo real_interrupt real_terminate
-    real_hidden_archive
+    real_hidden_archive real_typeahead_ignored real_typeahead_then_yes
 )
 
 run() {

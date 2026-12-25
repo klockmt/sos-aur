@@ -5,6 +5,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
+use rustix::termios::{QueueSelector, tcflush};
+
 pub trait Terminal {
     /// Shows text that asks nothing.
     fn tell(&mut self, text: &str);
@@ -48,6 +50,9 @@ impl Terminal for Tty {
 
     fn ask(&mut self, question: &str) -> Option<bool> {
         let tty = self.open()?;
+        // Keys pressed before the question was on screen must not answer it.
+        // Without that guarantee, do not ask.
+        tcflush(&tty, QueueSelector::IFlush).ok()?;
         converse(BufReader::new(&tty), &tty, question)
     }
 }
@@ -96,6 +101,12 @@ mod tests {
     #[test]
     fn end_of_input_is_no() {
         assert_eq!(converse("".as_bytes(), Vec::new(), "q"), Some(false));
+    }
+
+    #[test]
+    fn what_cannot_be_flushed_is_not_asked() {
+        let mut tty = Tty::at(PathBuf::from("/dev/null"));
+        assert_eq!(tty.ask("proceed?"), None);
     }
 
     #[test]

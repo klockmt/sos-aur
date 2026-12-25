@@ -128,6 +128,30 @@ real_prompt_yes() {
     expect_no_output 'sos-aur skipped:'
 }
 
+# paru reads one line per question, so a second one typed with it is still
+# queued when ours appears. It must not answer it.
+type_ahead() {
+    SOSAUR_TEST_RECIPE=good:suspicious on_terminal $'[Y/n]=y\ny' \
+        "proceed with good? [y/N]=$1" -- -S good
+    expect_asked good 1
+}
+
+real_typeahead_ignored() {
+    use_shim "$tested"
+    type_ahead n
+    expect_status 1
+    expect_absent good
+    expect_output 'forced for good, declined'
+}
+
+# What is typed after the question still counts.
+real_typeahead_then_yes() {
+    use_shim "$tested"
+    type_ahead y
+    expect_status 0
+    expect_version good 1-1
+}
+
 # paru adds --noconfirm to its own build call; the user did not, so we ask.
 real_prompt_archive() {
     use_shim "$tested"
