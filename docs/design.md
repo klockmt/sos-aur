@@ -141,6 +141,9 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 - traur treats a failed download of its malicious-package list as "not listed".
 - traur's own pacman hook can ask again, even with `--noconfirm`, and a "no"
   there aborts the whole transaction. It ignores `sos-aur allow`.
+  It stays enabled on purpose: it also covers `pacman -U` and `/usr/bin/paru`,
+  which we do not see. sos-aur never changes it, and the output of
+  `sos-aur allow` says that `traur allow` may be needed too.
 - `/usr/bin/paru` called directly and `paru -U` on an existing archive are not
   checked.
 
