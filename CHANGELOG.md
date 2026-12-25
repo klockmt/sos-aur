@@ -27,6 +27,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The AUR RPC is asked through `curl`, at the URL paru uses, over HTTPS only
   (plain HTTP to this machine). A changed or missing maintainer and a package
   it does not know are suspicious; an update under 24 hours old is a note.
+- A yes is remembered for that recipe digest and those findings; a changed
+  recipe or finding asks again. A failed check is never remembered. A dangerous
+  block records what was shown.
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.
 - Container scenarios run in parallel, `JOBS` at a time.

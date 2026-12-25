@@ -78,6 +78,7 @@ fn run_gate(args: &[OsString]) -> ExitCode {
         session: &session,
         checks: &builtin::checks(&outside),
         records: outside.records.as_ref(),
+        runner: outside.runner.as_ref(),
         terminal: &mut terminal,
         makepkg: &mut SystemMakepkg,
     };

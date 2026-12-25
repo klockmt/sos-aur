@@ -4,6 +4,7 @@ aur.py publish NAME VERSION [DEPENDS...]
 aur.py rename-base NAME BASE
 aur.py append NAME LINE
 aur.py set NAME FIELD JSON
+aur.py add-source NAME
 aur.py serve
 """
 
@@ -93,6 +94,21 @@ def append(name, line):
     git(bare, "update-server-info")
 
 
+def add_source(name):
+    """Gives a published recipe a source that makepkg has to download."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    url = f"http://127.0.0.1:{PORT}/data.bin"
+    (WWW / "data.bin").write_text("data\n")
+    with open(work / "PKGBUILD", "a") as recipe:
+        recipe.write(f"source=('{url}')\nsha256sums=('SKIP')\n")
+    srcinfo_file = work / ".SRCINFO"
+    text = srcinfo_file.read_text()
+    srcinfo_file.write_text(text.replace("\n\npkgname", f"\n\tsource = {url}\n\npkgname"))
+    git(work, "commit", "-q", "-a", "-m", "source")
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
 def set_field(name, field, value):
     """Changes what the RPC says about a published package."""
     catalog = json.loads(CATALOG.read_text())
@@ -170,6 +186,8 @@ if __name__ == "__main__":
         publish(args[0], args[1], args[2:])
     elif command == "append":
         append(*args)
+    elif command == "add-source":
+        add_source(*args)
     elif command == "set":
         set_field(*args)
     elif command == "rename-base":

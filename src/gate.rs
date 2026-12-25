@@ -6,16 +6,18 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::approval;
+use crate::approval::{self, Memory};
 use crate::checks::{Checks, Recipe};
-use crate::judge::judge;
+use crate::digest::recipe_digest;
+use crate::judge::{Admitted, judge};
 use crate::listing;
 use crate::makepkg::Makepkg;
+use crate::runner::Runner;
 use crate::sanitize::printable;
 use crate::session::{Decision, Session};
 use crate::store::Records;
 use crate::terminal::Terminal;
-use crate::verdict::Report;
+use crate::verdict::{Report, Verdict};
 
 const REJECTED: i32 = 1;
 
@@ -23,6 +25,7 @@ pub struct Gate<'a> {
     pub session: &'a Session,
     pub checks: &'a Checks,
     pub records: &'a dyn Records,
+    pub runner: &'a dyn Runner,
     pub terminal: &'a mut dyn Terminal,
     pub makepkg: &'a mut dyn Makepkg,
 }
@@ -69,6 +72,7 @@ impl Gate<'_> {
         if let Some(decision) = self.session.decision(package.dir)? {
             return Ok(decision == Decision::Approved);
         }
+        self.take_digest(package)?;
         let report = self.checks.recipe_report(&Recipe {
             clone_dir: package.dir,
             package_base: package.base,
@@ -76,23 +80,92 @@ impl Gate<'_> {
         if let Some(maintainer) = &report.maintainer {
             self.session.record_maintainer(package.dir, maintainer)?;
         }
-        self.settle(package, &report)
+        self.settle(package, report)
     }
 
-    fn settle(&mut self, package: &Package<'_>, report: &Report) -> io::Result<bool> {
-        let no_confirm = self.session.no_confirm();
-        let outcome = judge(package.base, report, no_confirm, self.terminal);
-        let Err(reason) = outcome else {
-            self.session
-                .record_decision(package.dir, Decision::Approved)?;
-            return Ok(true);
+    /// Before any recipe code runs, and before makepkg rewrites pkgver.
+    fn take_digest(&mut self, package: &Package<'_>) -> io::Result<()> {
+        match recipe_digest(package.dir, self.runner) {
+            Ok(digest) => self.session.record_digest(package.dir, &digest),
+            Err(why) => {
+                let (name, why) = (printable(package.base), printable(&why));
+                self.terminal.tell(&format!(
+                    "sos-aur: {name}: cannot digest the recipe, so nothing is remembered: {why}"
+                ));
+                Ok(())
+            }
+        }
+    }
+
+    /// Judges what was not accepted before, and keeps what the outcome says to.
+    fn settle(&mut self, package: &Package<'_>, report: Report) -> io::Result<bool> {
+        let digest = self.session.digest(package.dir)?;
+        let memory = digest.as_deref().map(|digest| Memory {
+            records: self.records,
+            base: package.base,
+            digest,
+        });
+        let (report, accepted) = match &memory {
+            Some(memory) => memory.uncovered(report),
+            None => (report, 0),
         };
+        if accepted > 0 {
+            let name = printable(package.base);
+            self.terminal.tell(&format!(
+                "sos-aur: {name}: {accepted} finding(s) accepted before for this recipe"
+            ));
+        }
+        let no_confirm = self.session.no_confirm();
+        match judge(package.base, &report, no_confirm, self.terminal) {
+            Ok(admitted) => self.accept(package, memory.as_ref(), admitted, &report),
+            Err(reason) => self.reject(package, memory.as_ref(), &report, &reason),
+        }
+    }
+
+    fn accept(
+        &mut self,
+        package: &Package<'_>,
+        memory: Option<&Memory<'_>>,
+        admitted: Admitted,
+        report: &Report,
+    ) -> io::Result<bool> {
+        if let Some(memory) = memory.filter(|_| admitted == Admitted::Confirmed)
+            && let Err(why) = memory.answered(report)
+        {
+            self.not_remembered(&why);
+        }
+        self.session
+            .record_decision(package.dir, Decision::Approved)?;
+        Ok(true)
+    }
+
+    fn reject(
+        &mut self,
+        package: &Package<'_>,
+        memory: Option<&Memory<'_>>,
+        report: &Report,
+        reason: &str,
+    ) -> io::Result<bool> {
+        if let Some(memory) = memory.filter(|_| report.verdict() == Verdict::Dangerous) {
+            self.keep_block(memory, report);
+        }
         self.session
             .record_decision(package.dir, Decision::Rejected)?;
-        self.session.record_skip(package.base, &reason)?;
+        self.session.record_skip(package.base, reason)?;
         let name = printable(package.base);
         self.terminal.tell(&format!("sos-aur: skipping {name}"));
         Ok(false)
+    }
+
+    fn keep_block(&mut self, memory: &Memory<'_>, report: &Report) {
+        if let Err(why) = memory.blocked(report) {
+            return self.not_remembered(&why);
+        }
+        let name = printable(memory.base);
+        self.terminal.tell(&format!(
+            "sos-aur: {name}: after reviewing it, `sos-aur allow {name}` lets exactly these \
+             findings through for this recipe"
+        ));
     }
 
     /// paru installs exactly what this prints, so it is checked before printing.
@@ -143,7 +216,7 @@ impl Gate<'_> {
             return Ok(true);
         }
         let report = self.checks.archive_report(archives);
-        let admitted = self.settle(package, &report)?;
+        let admitted = self.settle(package, report)?;
         if admitted {
             self.remember_admission(package)?;
         }
@@ -152,9 +225,7 @@ impl Gate<'_> {
 
     /// paru installs after this, so the package counts as approved.
     fn remember_admission(&mut self, package: &Package<'_>) -> io::Result<()> {
-        let Some(maintainer) = self.session.maintainer(package.dir)? else {
-            return Ok(());
-        };
+        let maintainer = self.session.maintainer(package.dir)?;
         if let Err(why) = approval::admitted(self.records, package.base, maintainer) {
             self.not_remembered(&why);
         }

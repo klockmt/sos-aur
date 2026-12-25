@@ -39,6 +39,7 @@ impl Session {
         fs::create_dir(root.join("decisions"))?;
         fs::create_dir(root.join("listings"))?;
         fs::create_dir(root.join("maintainers"))?;
+        fs::create_dir(root.join("digests"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -89,15 +90,28 @@ impl Session {
         })
     }
 
+    /// The recipe as it was before the first makepkg call.
+    pub fn record_digest(&self, clone_dir: &Path, digest: &str) -> io::Result<()> {
+        fs::write(self.record("digests", clone_dir)?, digest)
+    }
+
+    pub fn digest(&self, clone_dir: &Path) -> io::Result<Option<String>> {
+        self.text("digests", clone_dir)
+    }
+
+    fn text(&self, kind: &str, clone_dir: &Path) -> io::Result<Option<String>> {
+        let stored = read_optional(&self.record(kind, clone_dir)?)?;
+        let text = |bytes| String::from_utf8(bytes).map_err(|error| invalid(error.to_string()));
+        stored.map(text).transpose()
+    }
+
     /// The maintainer to remember if the package gets admitted for good.
     pub fn record_maintainer(&self, clone_dir: &Path, name: &str) -> io::Result<()> {
         fs::write(self.record("maintainers", clone_dir)?, name)
     }
 
     pub fn maintainer(&self, clone_dir: &Path) -> io::Result<Option<String>> {
-        let stored = read_optional(&self.record("maintainers", clone_dir)?)?;
-        let text = |bytes| String::from_utf8(bytes).map_err(|error| invalid(error.to_string()));
-        stored.map(text).transpose()
+        self.text("maintainers", clone_dir)
     }
 
     pub fn decision(&self, clone_dir: &Path) -> io::Result<Option<Decision>> {

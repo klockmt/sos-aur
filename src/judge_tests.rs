@@ -55,7 +55,7 @@ fn a_clean_report_asks_nothing() {
     let mut terminal = FakeTerminal::default();
     assert_eq!(
         judge("pkg", &Report::default(), false, &mut terminal),
-        Ok(())
+        Ok(Admitted::Clean)
     );
     assert!(terminal.told.is_empty() && terminal.asked.is_empty());
 }

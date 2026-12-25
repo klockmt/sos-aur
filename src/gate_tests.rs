@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::checks::{ArchiveCheck, CheckError, RecipeCheck};
 use crate::private_dir::PrivateDir;
-use crate::test_fakes::{FakeMakepkg, FakeRecords, FakeTerminal, report};
+use crate::test_fakes::{FakeMakepkg, FakeRecords, FakeRunner, FakeTerminal, report};
 use crate::verdict::Severity;
 
 const VERIFY: &str = "--verifysource -Af -Cc";
@@ -107,10 +107,23 @@ impl Run {
             session: &self.session,
             checks: &checks,
             records: &self.records,
+            runner: &FakeRunner::default(),
             terminal: &mut self.terminal,
             makepkg: &mut self.makepkg,
         };
         gate.answer(&self.home.path().join("pkg"), &args, &mut self.stdout)
+    }
+
+    /// Another `paru` run: a new session, the same clone and store.
+    fn again(&mut self) {
+        self.state = PrivateDir::create(&std::env::temp_dir()).expect("state");
+        self.session = Session::start(self.state.path(), false).expect("session");
+        self.terminal.asked.clear();
+    }
+
+    fn change_recipe(&self) {
+        let path = self.home.path().join("pkg/PKGBUILD");
+        fs::write(path, "changed").expect("write");
     }
 
     fn skips(&self) -> usize {
@@ -214,6 +227,42 @@ fn the_maintainer_is_recorded_only_once_the_archives_pass() {
         run.call(BUILD);
         assert_eq!(seen(&run).as_deref(), recorded);
     }
+}
+
+#[test]
+fn a_yes_is_not_asked_again_until_the_recipe_changes() {
+    let mut run = Run::new(Some(Severity::Suspicious), None);
+    run.terminal.answer = Some(true);
+    assert_eq!(run.call(VERIFY), 0);
+    run.again();
+    run.terminal.answer = Some(false);
+    assert_eq!(run.call(VERIFY), 0);
+    assert!(run.terminal.asked.is_empty());
+    run.again();
+    run.change_recipe();
+    assert_eq!(run.call(VERIFY), 1);
+    assert_eq!(run.terminal.asked.len(), 1);
+}
+
+#[test]
+fn a_dangerous_block_is_recorded_at_either_stage() {
+    let blocked = |run: &Run| run.records.stored("pkg").and_then(|r| r.blocked);
+    let mut recipe = Run::new(Some(Severity::Dangerous), None);
+    recipe.call(VERIFY);
+    let mut archive = Run::new(None, Some(Severity::Dangerous));
+    archive.call(LIST);
+    archive.built();
+    archive.change_recipe();
+    archive.call(BUILD);
+    for run in [&recipe, &archive] {
+        let block = blocked(run).expect("recorded");
+        assert_eq!(block.findings.len(), 1);
+        let told = run.terminal.told.join("\n");
+        assert!(told.contains("sos-aur allow pkg"), "{told}");
+    }
+    // The digest is the one from before makepkg touched the recipe.
+    let now = recipe_digest(&archive.home.path().join("pkg"), &FakeRunner::default());
+    assert_ne!(Ok(blocked(&archive).expect("recorded").digest), now);
 }
 
 #[test]

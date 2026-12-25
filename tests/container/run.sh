@@ -21,6 +21,7 @@ readonly scenarios=(
     real_hidden_archive real_typeahead_ignored real_typeahead_then_yes
     real_traur_tiers real_traur_failures real_traur_missing real_maintainer
     real_maintainer_not_admitted real_orphaned_and_recent real_rpc_down
+    real_remembered_answer real_changed_evidence
 )
 
 run() {

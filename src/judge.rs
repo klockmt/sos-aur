@@ -4,22 +4,31 @@ use crate::sanitize::printable;
 use crate::terminal::Terminal;
 use crate::verdict::{Report, Verdict};
 
+/// How a package got through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admitted {
+    Clean,
+    /// The user said yes to its findings.
+    Confirmed,
+}
+
 /// `Err` carries why the package is skipped.
 pub fn judge(
     package_base: &str,
     report: &Report,
     no_confirm: bool,
     terminal: &mut dyn Terminal,
-) -> Result<(), String> {
+) -> Result<Admitted, String> {
     let name = printable(package_base);
     show_notices(&name, report, terminal);
     match report.verdict() {
-        Verdict::Clean => Ok(()),
+        Verdict::Clean => Ok(Admitted::Clean),
         Verdict::Dangerous => {
             terminal.tell(&describe(&name, "dangerous", report));
             Err(reason("dangerous", report))
         }
         Verdict::Suspicious => confirm(&name, report, no_confirm, terminal)
+            .map(|()| Admitted::Confirmed)
             .map_err(|why| format!("{}, {why}", reason("suspicious", report))),
     }
 }
@@ -48,7 +57,7 @@ fn confirm(
     }
 }
 
-fn describe(name: &str, verdict: &str, report: &Report) -> String {
+pub fn describe(name: &str, verdict: &str, report: &Report) -> String {
     let mut text = format!("sos-aur: {name} is {verdict}:");
     for finding in &report.findings {
         let message = printable(&finding.message);

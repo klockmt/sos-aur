@@ -533,3 +533,37 @@ real_rpc_down() {
     expect_output 'good: suspicious: the AUR information check failed'
     expect_no_marker good-1.sourced
 }
+
+# A download and a built archive appear in the clone after the first build, and
+# must not count as a changed recipe.
+real_remembered_answer() {
+    use_shim "$tested"
+    python "$here/aur.py" add-source good
+    export FAKE_TRAUR=good:suspicious
+    on_terminal 'proceed with good? [y/N]=y' -- -S good
+    expect_status 0
+    local clone=$HOME/.cache/paru/clone/good
+    [[ -e $clone/data.bin ]] || fail "no download in $(ls -A "$clone")"
+    compgen -G "$clone/good-1-1-*.pkg.tar.*" >/dev/null || fail "no archive left"
+    sudo pacman -R --noconfirm good >/dev/null
+    without_terminal -S --noconfirm good
+    expect_status 0
+    expect_version good 1-1
+    expect_output 'good: 1 finding(s) accepted before for this recipe'
+}
+
+# The same signal over another line, or another recipe, is asked about again.
+real_changed_evidence() {
+    use_shim "$tested"
+    python "$here/aur.py" append good '# curl one #flag'
+    export FAKE_TRAUR=good:suspicious
+    on_terminal 'proceed with good? [y/N]=y' -- -S good
+    expect_version good 1-1
+    publish good 2
+    python "$here/aur.py" append good '# curl two #flag'
+    without_terminal -Syu --noconfirm
+    expect_status 1
+    expect_version good 1-1
+    expect_output 'curl two #flag'
+    expect_output 'good: suspicious: traur: fake suspicious, not asked'
+}
