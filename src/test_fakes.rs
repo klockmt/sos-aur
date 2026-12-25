@@ -1,9 +1,12 @@
 //! Stand-ins for the terminal and makepkg in unit tests.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io;
 
 use crate::makepkg::Makepkg;
+use crate::runner::{Call, Output, Runner};
 use crate::terminal::Terminal;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
@@ -49,6 +52,45 @@ impl Makepkg for FakeMakepkg {
     fn capture(&mut self, args: &[OsString]) -> io::Result<(i32, Vec<u8>)> {
         self.record(args);
         Ok((self.status, self.listing.clone()))
+    }
+}
+
+/// Answers the calls in turn with the given replies, and keeps the calls.
+#[derive(Default)]
+pub struct FakeRunner {
+    replies: RefCell<VecDeque<Result<Output, String>>>,
+    calls: RefCell<Vec<Call>>,
+}
+
+impl FakeRunner {
+    pub fn replying(replies: impl IntoIterator<Item = Result<Output, String>>) -> Self {
+        Self {
+            replies: RefCell::new(replies.into_iter().collect()),
+            ..Self::default()
+        }
+    }
+
+    /// One reply.
+    pub fn answering(status: i32, stdout: &str) -> Self {
+        Self::replying([Ok(Output {
+            status,
+            stdout: stdout.into(),
+            stderr: Vec::new(),
+        })])
+    }
+
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Runner for FakeRunner {
+    fn run(&self, call: &Call) -> Result<Output, String> {
+        self.calls.borrow_mut().push(call.clone());
+        self.replies
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_else(|| Err(format!("unexpected call of {}", call.program)))
     }
 }
 

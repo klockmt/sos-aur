@@ -28,10 +28,14 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   timeout.
 - A private approval store under `$XDG_STATE_HOME/sos-aur`; a record that is
   corrupt or writable by others approves nothing.
+- A SHA-256 digest of the recipe: every tracked file, and untracked ones except
+  what makepkg writes itself.
 
 ### Security
 
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.
+- `.SRCINFO` is only read when it is a small regular file; a link to an endless
+  device would have hung the gate.
 - Input typed before a question is discarded, so it cannot approve a package.

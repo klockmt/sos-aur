@@ -2,8 +2,10 @@
 
 pub mod builtin;
 pub mod checks;
+pub mod digest;
 pub mod enable;
 pub mod gate;
+pub mod git;
 pub mod judge;
 pub mod listing;
 pub mod makepkg;
@@ -12,6 +14,7 @@ pub mod paru_args;
 pub mod paru_conf;
 pub mod private_dir;
 pub mod real_paru;
+pub mod recipe_files;
 pub mod record;
 pub mod runner;
 pub mod sanitize;
