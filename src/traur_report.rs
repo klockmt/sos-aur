@@ -7,7 +7,20 @@ use crate::verdict::{Finding, Report, Severity};
 
 const SCHEMA_VERSION: u64 = 2;
 
-pub fn parse(bytes: &[u8]) -> Result<Report, String> {
+/// One traur scan: what it flags, and every line it matched at any tier.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scanned {
+    pub report: Report,
+    pub seen: Vec<Seen>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub id: String,
+    pub line: String,
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Scanned, String> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|error| format!("bad JSON: {error}"))?;
     if value["schema_version"].as_u64() != Some(SCHEMA_VERSION) {
@@ -22,7 +35,21 @@ pub fn parse(bytes: &[u8]) -> Result<Report, String> {
             value["status"], value["reason"]
         ));
     }
-    findings(&value)
+    let report = findings(&value)?;
+    let seen = seen(&value);
+    Ok(Scanned { report, seen })
+}
+
+fn seen(value: &Value) -> Vec<Seen> {
+    let signals = value["signals"].as_array().into_iter().flatten();
+    signals
+        .filter_map(|signal| {
+            Some(Seen {
+                id: signal["id"].as_str()?.into(),
+                line: signal["matched_line"].as_str()?.into(),
+            })
+        })
+        .collect()
 }
 
 /// The tiers at which traur itself blocks, asks and continues.

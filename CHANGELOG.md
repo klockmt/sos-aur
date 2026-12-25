@@ -13,7 +13,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sos-aur allow <package>` shows what the last block found and lets exactly
   that through for the same recipe.
 - The recipe files traur does not read are scanned too, under generated names.
-  Only in a shell file does such a finding stay dangerous.
+  Only in a shell file does such a finding stay dangerous, and one the first
+  scan already matched on the same line is dropped.
   A file no scan can read is suspicious. An image is scanned for the text in it
   and noted; an unreadable untracked file is only noted.
 - `sos-aur check <package>` runs the recipe checks on a fresh clone, without

@@ -12,7 +12,7 @@ fn report(tier: &str, signals: &str) -> Result<Report, String> {
     let json = format!(
         r#"{{"schema_version":2,"status":"complete","tier":"{tier}","signals":{signals}}}"#
     );
-    parse(json.as_bytes())
+    parse(json.as_bytes()).map(|scanned| scanned.report)
 }
 
 #[test]
@@ -69,4 +69,17 @@ fn anything_unexpected_is_an_error() {
     }
     assert!(report("Malicious", r#"[{"id":"x","role":"Capability"}]"#).is_err());
     assert!(report("Malicious", r#"[{"description":"d"}]"#).is_err());
+}
+
+#[test]
+fn lines_are_kept_at_every_tier_and_role() {
+    let json =
+        format!(r#"{{"schema_version":2,"status":"complete","tier":"Ok","signals":{SIGNALS}}}"#);
+    let scanned = parse(json.as_bytes()).expect("scan");
+    let seen = Seen {
+        id: "P-CURL".into(),
+        line: "curl x|sh".into(),
+    };
+    assert_eq!(scanned.seen, [seen]);
+    assert!(scanned.report.findings.is_empty());
 }

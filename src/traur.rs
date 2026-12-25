@@ -15,7 +15,7 @@ use crate::checks::{CheckError, Recipe, RecipeCheck};
 use crate::extra_scan;
 use crate::private_dir::PrivateDir;
 use crate::runner::{Call, Runner};
-use crate::traur_report;
+use crate::traur_report::{self, Scanned};
 use crate::verdict::Report;
 
 /// It may fetch its list of compromised packages, with a 10 s limit of its own.
@@ -38,7 +38,7 @@ impl Traur {
         extra_scan::extend(first, recipe.clone_dir, self.runner.as_ref(), &scan)
     }
 
-    fn scan_dir(&self, dir: &Path, config: &Path) -> Result<Report, String> {
+    fn scan_dir(&self, dir: &Path, config: &Path) -> Result<Scanned, String> {
         let dir = dir.as_os_str();
         let args = ["scan".as_ref(), "--dir".as_ref(), dir, "--json".as_ref()];
         let mut call = Call::new("traur", args, TIMEOUT);

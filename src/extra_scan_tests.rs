@@ -3,6 +3,7 @@ use std::fs;
 
 use super::*;
 use crate::test_fakes::FakeRunner;
+use crate::traur_report::Seen;
 use crate::verdict::Verdict;
 
 fn finding(id: &str, severity: Severity, message: &str, detail: &str) -> Finding {
@@ -29,13 +30,20 @@ impl FakeScan {
         }
     }
 
-    fn scan(&self, dir: &Path) -> Result<Report, String> {
+    fn scan(&self, dir: &Path) -> Result<Scanned, String> {
         let pkgbuild = fs::read_to_string(dir.join("PKGBUILD")).map_err(|e| e.to_string())?;
         self.seen.borrow_mut().push(pkgbuild);
-        Ok(Report {
+        Ok(scanned(Report {
             findings: self.found.clone(),
             ..Report::default()
-        })
+        }))
+    }
+}
+
+fn scanned(report: Report) -> Scanned {
+    Scanned {
+        report,
+        ..Scanned::default()
     }
 }
 
@@ -48,6 +56,7 @@ fn recipe(files: &[(&str, &[u8])]) -> PrivateDir {
 }
 
 fn extended(dir: &Path, first: Report, scan: &FakeScan) -> Result<Report, String> {
+    let first = scanned(first);
     extend(first, dir, &FakeRunner::default(), &|at| scan.scan(at))
 }
 
@@ -89,16 +98,26 @@ fn a_finding_without_a_name_gets_the_file_holding_its_line() {
 }
 
 #[test]
-fn what_the_first_scan_said_is_not_repeated_unless_it_is_worse_now() {
+fn drops_only_the_same_rule_on_the_same_whole_line() {
     let dir = recipe(&[("h.sh", b"x")]);
-    let first = Report {
-        findings: vec![finding("P-X", Severity::Suspicious, "first", "x")],
-        ..Report::default()
-    };
-    for (severity, total) in [(Severity::Suspicious, 1), (Severity::Dangerous, 2)] {
-        let scan = FakeScan::new(vec![finding("LS-P-X", severity, "again", "x")]);
-        let report = extended(dir.path(), first.clone(), &scan).expect("scan");
-        assert_eq!(report.findings.len(), total);
+    for (id, line, seen_line, kept) in [
+        ("LS-P-X", "chmod u+s a", "chmod u+s a", 0),
+        ("P-X", "chmod u+s a", "chmod u+s a", 1),
+        ("LS-P-X", "chmod u+s a", "chmod u+s b", 1),
+        ("LS-P-X", "python -c '", "python -c '", 1),
+    ] {
+        let first = Scanned {
+            seen: vec![Seen {
+                id: "LS-P-X".into(),
+                line: seen_line.into(),
+            }],
+            ..Scanned::default()
+        };
+        let scan = FakeScan::new(vec![finding(id, Severity::Dangerous, "m", line)]);
+        let found = extend(first, dir.path(), &FakeRunner::default(), &|at| {
+            scan.scan(at)
+        });
+        assert_eq!(found.expect("scan").findings.len(), kept, "{id} {line}");
     }
 }
 
@@ -136,7 +155,7 @@ fn files_past_the_batch_limit_are_reported() {
 fn a_failing_second_scan_fails_the_whole() {
     let dir = recipe(&[("h", b"x")]);
     let failed = extend(
-        Report::default(),
+        Scanned::default(),
         dir.path(),
         &FakeRunner::default(),
         &|_| Err("boom".into()),
@@ -149,8 +168,8 @@ fn untracked_unreadable_files_are_only_mentioned() {
     let dir = recipe(&[("PKGBUILD", b"p"), ("old-1.0.tar.gz", b"\xff\x00")]);
     fs::create_dir(dir.path().join(".git")).expect("git");
     let git = FakeRunner::answering(0, "PKGBUILD\0");
-    let report = extend(Report::default(), dir.path(), &git, &|_| {
-        Ok(Report::default())
+    let report = extend(Scanned::default(), dir.path(), &git, &|_| {
+        Ok(Scanned::default())
     });
     let report = report.expect("scan");
     assert_eq!(report.verdict(), Verdict::Clean);

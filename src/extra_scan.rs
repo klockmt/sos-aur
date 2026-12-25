@@ -6,11 +6,13 @@
 use std::env;
 use std::path::Path;
 
+use crate::matched_line::is_whole_command;
 use crate::private_dir::PrivateDir;
 use crate::recipe_files::{self, RecipeFiles};
 use crate::runner::Runner;
 use crate::shell_file;
 use crate::synthetic::{self, TextFile};
+use crate::traur_report::{Scanned, Seen};
 use crate::unread_files::{self, Content};
 use crate::verdict::{Finding, Notice, Report, Severity};
 
@@ -23,7 +25,7 @@ const OWN: &str = "PKGBUILD";
 const NAMED: usize = 3;
 
 /// One traur scan of a directory.
-pub type Scan<'a> = dyn Fn(&Path) -> Result<Report, String> + 'a;
+pub type Scan<'a> = dyn Fn(&Path) -> Result<Scanned, String> + 'a;
 
 #[derive(Default)]
 struct Sorted {
@@ -35,7 +37,7 @@ struct Sorted {
 
 /// `first` is the report of the scan of `dir` itself.
 pub fn extend(
-    first: Report,
+    first: Scanned,
     dir: &Path,
     runner: &dyn Runner,
     scan: &Scan<'_>,
@@ -123,7 +125,7 @@ fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     let dir = private.path().join("recipe-files");
     std::fs::create_dir(&dir).map_err(failed)?;
     let names = synthetic::write(&dir, file).map_err(failed)?;
-    let findings = scan(&dir)?.findings.into_iter();
+    let findings = scan(&dir)?.report.findings.into_iter();
     Ok(findings
         .map(|found| restore(cap(found, file.shell), &names, &file.path))
         .collect())
@@ -153,28 +155,23 @@ fn restore(mut finding: Finding, copies: &[String], path: &Path) -> Finding {
     finding
 }
 
-/// The rule without traur's prefix for where it was found.
-fn rule(finding: &Finding) -> &str {
-    let id = finding.id.as_str();
-    id.strip_prefix("LS-")
-        .or_else(|| id.strip_prefix("IS-"))
-        .unwrap_or(id)
+/// The first scan matched this rule on this very line, so it judged it with the
+/// recipe around it.
+fn repeats(found: &Finding, first: &[Seen]) -> bool {
+    let Some(line) = found.detail.as_deref() else {
+        return false;
+    };
+    is_whole_command(line)
+        && first
+            .iter()
+            .any(|seen| seen.id == found.id && seen.line == line)
 }
 
-/// The first scan already showed this rule on this line, at least as severely.
-fn repeats(found: &Finding, first: &[Finding]) -> bool {
-    found.detail.is_some()
-        && first.iter().any(|seen| {
-            rule(seen) == rule(found)
-                && seen.detail == found.detail
-                && seen.severity >= found.severity
-        })
-}
-
-fn combine(mut report: Report, extra: Vec<Finding>, sorted: Sorted) -> Report {
+fn combine(first: Scanned, extra: Vec<Finding>, sorted: Sorted) -> Report {
+    let Scanned { mut report, seen } = first;
     let new: Vec<Finding> = extra
         .into_iter()
-        .filter(|found| !repeats(found, &report.findings))
+        .filter(|found| !repeats(found, &seen))
         .collect();
     report.findings.extend(new);
     report.findings.extend(sorted.findings);
