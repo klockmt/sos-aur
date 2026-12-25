@@ -1,0 +1,108 @@
+//! What a check reports, and how reports combine.
+
+/// Ordered: the later variant is the worse one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verdict {
+    Clean,
+    Suspicious,
+    Dangerous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Severity {
+    Suspicious,
+    Dangerous,
+}
+
+/// Something that must be confirmed or blocks the package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// Stable across versions, so an approval can refer to it.
+    pub id: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    pub detail: Option<String>,
+}
+
+/// Something the user should read that never asks a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub id: &'static str,
+    pub message: String,
+}
+
+/// The result of one or more checks.
+///
+/// ```
+/// use sos_aur::verdict::{Report, Verdict};
+/// assert_eq!(Report::default().verdict(), Verdict::Clean);
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    pub findings: Vec<Finding>,
+    pub notices: Vec<Notice>,
+}
+
+impl Report {
+    /// The worst verdict among the findings; notices do not count.
+    pub fn verdict(&self) -> Verdict {
+        let worst = self.findings.iter().map(|finding| finding.severity).max();
+        match worst {
+            None => Verdict::Clean,
+            Some(Severity::Suspicious) => Verdict::Suspicious,
+            Some(Severity::Dangerous) => Verdict::Dangerous,
+        }
+    }
+
+    pub fn merge(&mut self, other: Report) {
+        self.findings.extend(other.findings);
+        self.notices.extend(other.notices);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finding(severity: Severity) -> Report {
+        let finding = Finding {
+            id: "fixture",
+            severity,
+            message: "m".into(),
+            detail: None,
+        };
+        Report {
+            findings: vec![finding],
+            notices: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn combining_takes_the_worst_in_either_order() {
+        for (first, second) in [
+            (Severity::Suspicious, Severity::Dangerous),
+            (Severity::Dangerous, Severity::Suspicious),
+        ] {
+            let mut report = finding(first);
+            report.merge(finding(second));
+            assert_eq!(report.verdict(), Verdict::Dangerous);
+        }
+    }
+
+    #[test]
+    fn notices_alone_stay_clean() {
+        let report = Report {
+            findings: Vec::new(),
+            notices: vec![Notice {
+                id: "fixture",
+                message: "m".into(),
+            }],
+        };
+        assert_eq!(report.verdict(), Verdict::Clean);
+    }
+
+    #[test]
+    fn one_suspicious_finding_is_suspicious() {
+        assert_eq!(finding(Severity::Suspicious).verdict(), Verdict::Suspicious);
+    }
+}
