@@ -311,6 +311,30 @@ real_release() {
     expect_no_session
 }
 
+# Stands for a file the recipe brings along; its scriptlet shows it was installed.
+build_hidden_archive() {
+    local dir
+    dir=$(mktemp -d)
+    printf 'pkgname=bad\npkgver=1\npkgrel=1\narch=(any)\ninstall=x.install\n' >"$dir/PKGBUILD"
+    echo "post_install() { touch $markers/bad-hidden.scriptlet; }" >"$dir/x.install"
+    (cd "$dir" && PKGDEST=/tmp/hidden makepkg >/dev/null 2>&1)
+}
+
+# A recipe prints one more line into makepkg's archive list. The trailing \r
+# hides the file from a check that splits on newlines; paru strips it.
+real_hidden_archive() {
+    use_shim "$tested"
+    build_hidden_archive
+    python "$here/aur.py" append bad \
+        'if ((PACKAGELIST)); then trap "printf \"%s\r\n\" /tmp/hidden/bad-1-1-any.pkg.tar.zst" EXIT; fi'
+    run_paru -S --noconfirm bad good
+    expect_no_marker bad-hidden.scriptlet
+    expect_status 1
+    expect_absent bad
+    expect_version good 1-1
+    expect_output 'bad: could not be checked: archive list line'
+}
+
 # With a local repository the archives land in the repository directory.
 real_local_repo() {
     use_shim "$tested"

@@ -8,9 +8,10 @@
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::checks::{ArchiveCheck, CheckError, Checks, Recipe, RecipeCheck};
+use crate::listing::package_name;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
 struct Forced;
@@ -42,12 +43,6 @@ impl ArchiveCheck for Forced {
             .ok_or_else(|| CheckError(format!("{archives:?}: expected an archive path")))?;
         forced("archive", base)
     }
-}
-
-/// `name-version-release-arch.pkg.*`; the directory says nothing when
-/// PKGDEST points into a local repository.
-fn package_name(path: &Path) -> Option<&str> {
-    path.file_name()?.to_str()?.rsplitn(4, '-').nth(3)
 }
 
 fn forced(stage: &str, base: &str) -> Result<Report, CheckError> {
@@ -98,13 +93,6 @@ fn finding(severity: Severity, message: String) -> Finding {
 mod tests {
     use super::*;
     use crate::verdict::Verdict;
-
-    #[test]
-    fn reads_the_name_from_an_archive_file() {
-        let path = Path::new("/repo/my-tool-1.0-1-any.pkg.tar.zst");
-        assert_eq!(package_name(path), Some("my-tool"));
-        assert_eq!(package_name(Path::new("/repo/odd")), None);
-    }
 
     #[test]
     fn each_base_gets_its_own_verdict() {

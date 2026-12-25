@@ -1,13 +1,13 @@
 //! What one paru run remembers between the separate gate processes. Anything
 //! missing or malformed is an error, which the gate turns into a rejection.
 
-use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use crate::listing;
 use crate::sanitize::printable;
 
 /// Environment variable naming the session directory.
@@ -102,7 +102,9 @@ impl Session {
     /// The archives paru was told it will install for this recipe.
     pub fn listing(&self, clone_dir: &Path) -> io::Result<Option<Vec<PathBuf>>> {
         let stored = read_optional(&self.record("listings", clone_dir)?)?;
-        Ok(stored.map(|bytes| lines_as_paths(&bytes)))
+        stored
+            .map(|bytes| listing::parse(&bytes).map_err(invalid))
+            .transpose()
     }
 
     pub fn record_listing(&self, clone_dir: &Path, listed: &[u8]) -> io::Result<()> {
@@ -128,15 +130,6 @@ impl Session {
             .ok_or_else(|| invalid(format!("{} has no directory name", clone_dir.display())))?;
         Ok(self.root.join(kind).join(name))
     }
-}
-
-/// One path per non-empty line, as `makepkg --packagelist` prints them.
-pub fn lines_as_paths(bytes: &[u8]) -> Vec<PathBuf> {
-    bytes
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| PathBuf::from(OsStr::from_bytes(line)))
-        .collect()
 }
 
 fn parse_skip(line: &str) -> Option<Skip> {

@@ -5,6 +5,7 @@ pub mod checks;
 pub mod enable;
 pub mod gate;
 pub mod judge;
+pub mod listing;
 pub mod makepkg;
 pub mod paru_args;
 pub mod paru_conf;

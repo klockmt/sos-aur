@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 
 use crate::checks::{Checks, Recipe};
 use crate::judge::judge;
+use crate::listing;
 use crate::makepkg::Makepkg;
 use crate::sanitize::printable;
-use crate::session::{Decision, Session, lines_as_paths};
+use crate::session::{Decision, Session};
 use crate::terminal::Terminal;
 use crate::verdict::Report;
 
@@ -97,8 +98,9 @@ impl Gate<'_> {
     ) -> io::Result<i32> {
         let (status, listed) = self.makepkg.capture(args)?;
         if status == 0 {
+            let archives = listing::parse(&listed).map_err(io::Error::other)?;
             self.session.record_listing(package.dir, &listed)?;
-            if !self.inspect(package, &existing(lines_as_paths(&listed))?)? {
+            if !self.inspect(package, &existing(&archives)?)? {
                 return Ok(REJECTED);
             }
         }
@@ -118,9 +120,13 @@ impl Gate<'_> {
         let Some(listed) = listed.filter(|_| status == 0) else {
             return Ok(status);
         };
-        let archives = existing(listed)?;
-        if builds && archives.is_empty() {
-            return fault("the build left none of the listed archives");
+        let archives = existing(&listed)?;
+        // paru would install a listed file that only appears after this check.
+        let unbuilt = listed
+            .iter()
+            .any(|path| !listing::is_debug(path) && !archives.contains(path));
+        if builds && (archives.is_empty() || unbuilt) {
+            return fault("the build did not create every listed archive");
         }
         let admitted = self.inspect(package, &archives)?;
         Ok(if admitted { status } else { REJECTED })
@@ -160,11 +166,11 @@ fn builds(args: &[OsString]) -> bool {
 }
 
 /// makepkg also lists archives it may never create, such as `-debug`.
-fn existing(listed: Vec<PathBuf>) -> io::Result<Vec<PathBuf>> {
+fn existing(listed: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for path in listed {
         if path.try_exists()? {
-            found.push(path);
+            found.push(path.clone());
         }
     }
     Ok(found)

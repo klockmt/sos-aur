@@ -80,10 +80,16 @@ fn remembers_the_listing() {
     let base = Path::new("/clone/good");
     assert_eq!(session.listing(base).expect("read"), None);
     session
-        .record_listing(base, b"/a.pkg\n/a-debug.pkg\n")
+        .record_listing(base, b"/a-1-1-any.pkg\n/a-debug-1-1-any.pkg\n")
         .expect("write");
     let listed = session.listing(base).expect("read").expect("present");
-    assert_eq!(listed, [Path::new("/a.pkg"), Path::new("/a-debug.pkg")]);
+    assert_eq!(
+        listed,
+        [
+            Path::new("/a-1-1-any.pkg"),
+            Path::new("/a-debug-1-1-any.pkg"),
+        ]
+    );
 }
 
 #[test]

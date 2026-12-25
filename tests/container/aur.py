@@ -2,6 +2,7 @@
 
 aur.py publish NAME VERSION [DEPENDS...]
 aur.py rename-base NAME BASE
+aur.py append NAME LINE
 aur.py serve
 """
 
@@ -81,6 +82,16 @@ def rename_base(name, base):
     git(bare, "update-server-info")
 
 
+def append(name, line):
+    """Adds a top-level line to a published PKGBUILD."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    with open(work / "PKGBUILD", "a") as recipe:
+        recipe.write(line + "\n")
+    git(work, "commit", "-q", "-a", "-m", "append")
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
 def rpc_entry(number, name, version, depends):
     return {
         "ID": number, "Name": name, "PackageBaseID": number, "PackageBase": name,
@@ -146,6 +157,8 @@ if __name__ == "__main__":
     command, *args = sys.argv[1:]
     if command == "publish":
         publish(args[0], args[1], args[2:])
+    elif command == "append":
+        append(*args)
     elif command == "rename-base":
         rename_base(*args)
     else:

@@ -24,3 +24,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.
 - Container scenarios run in parallel, `JOBS` at a time.
+
+### Security
+
+- An archive list with anything makepkg would not print itself rejects the
+  package, as does a build that leaves a listed package uncreated. A recipe
+  could print a line that paru installed and the gate never inspected.

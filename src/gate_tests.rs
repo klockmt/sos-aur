@@ -72,7 +72,10 @@ impl Run {
         let state = PrivateDir::create(&std::env::temp_dir()).expect("state");
         let session = Session::start(state.path(), false).expect("session");
         fs::create_dir(home.path().join("pkg")).expect("clone");
-        let listing = format!("{0}/pkg.tar\n{0}/pkg-debug.tar\n", home.path().display());
+        let listing = format!(
+            "{0}/pkg-1-1-any.tar\n{0}/pkg-debug-1-1-any.tar\n",
+            home.path().display()
+        );
         Self {
             home,
             state,
@@ -89,7 +92,7 @@ impl Run {
     }
 
     fn built(&self) {
-        fs::write(self.home.path().join("pkg.tar"), "").expect("archive");
+        fs::write(self.home.path().join("pkg-1-1-any.tar"), "").expect("archive");
     }
 
     fn call(&mut self, args: &str) -> i32 {
@@ -171,6 +174,28 @@ fn a_build_without_a_listing_or_without_archives_is_rejected() {
     let mut empty = Run::new(None, None);
     assert_eq!((empty.call(LIST), empty.call(BUILD)), (0, 1));
     assert_eq!(empty.skips(), 1);
+}
+
+#[test]
+fn a_listing_with_anything_extra_rejects_without_telling_paru() {
+    let mut run = Run::new(None, None);
+    run.makepkg.listing.extend(b"/x/pkg-1-1-any.tar\r\n");
+    assert_eq!(run.call(LIST), 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(run.skips(), 1);
+}
+
+#[test]
+fn a_listed_package_the_build_did_not_create_rejects() {
+    let mut run = Run::new(None, None);
+    let other = run.home.path().join("other-1-1-any.tar");
+    run.makepkg
+        .listing
+        .extend(format!("{}\n", other.display()).bytes());
+    assert_eq!(run.call(LIST), 0);
+    run.built();
+    assert_eq!(run.call(BUILD), 1);
+    assert_eq!(run.archive.runs.get(), 0);
 }
 
 #[test]
