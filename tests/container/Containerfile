@@ -19,6 +19,23 @@ RUN git clone -q https://aur.archlinux.org/paru.git \
     && PKGDEST=/home/builder/out makepkg --noconfirm \
     && rm /home/builder/out/*-debug-* 2>/dev/null || test -n "$(ls /home/builder/out)"
 
+# The real traur, from its official AUR recipe, which pins the sha256 of the
+# release tarball; makepkg verifies it. Its own tests are skipped.
+FROM paru AS traur
+ARG TRAUR_AUR_COMMIT=44e381f57bb618fc30f1c712ba419bc30ad7eb62
+ARG TRAUR_VERSION=0.8.1
+ARG TRAUR_SHA256=350eb326d7a1c35a64596246d56e98fb55172159b459abaa27849c5f96d16dc6
+USER root
+RUN pacman -S --noconfirm --needed openssl
+USER builder
+RUN git clone -q https://aur.archlinux.org/traur.git \
+    && cd traur \
+    && git checkout -q "$TRAUR_AUR_COMMIT" \
+    && grep -qx "pkgver=$TRAUR_VERSION" PKGBUILD \
+    && grep -qx "sha256sums=('$TRAUR_SHA256')" PKGBUILD \
+    && PKGDEST=/home/builder/traur-out makepkg --noconfirm --nocheck \
+    && rm -f /home/builder/traur-out/*-debug-*
+
 # The program under test: the release binary, and one that can force verdicts.
 # The build context is the repository root.
 FROM paru AS sosaur
@@ -33,6 +50,9 @@ COPY --from=paru /home/builder/out/ /tmp/paru-pkg/
 RUN pacman -U --noconfirm /tmp/paru-pkg/paru-[0-9]*.pkg.tar.* && paru --version
 COPY --from=sosaur /home/builder/sos-aur/target/release/sos-aur /usr/bin/sos-aur
 COPY --from=sosaur /home/builder/sos-aur/target-test/release/sos-aur /opt/sos-aur-test/sos-aur
+# Not installed: only the scenarios about the real traur install it, so its
+# pacman hook stays out of the others.
+COPY --from=traur /home/builder/traur-out/ /opt/traur-pkg/
 USER builder
 WORKDIR /home/builder
 # The offline pacman setup every scenario starts from, built once: makepkg is

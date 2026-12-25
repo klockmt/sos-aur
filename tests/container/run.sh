@@ -23,6 +23,7 @@ readonly scenarios=(
     real_maintainer_not_admitted real_orphaned_and_recent real_rpc_down
     real_remembered_answer real_changed_evidence real_block_then_allow
     real_block_archive_then_allow real_check_command real_hostile_names
+    real_real_traur real_real_traur_hook
 )
 
 run() {

@@ -5,6 +5,7 @@ aur.py rename-base NAME BASE
 aur.py append NAME LINE
 aur.py set NAME FIELD JSON
 aur.py add-source NAME
+aur.py scriptlet NAME LINE
 aur.py serve
 """
 
@@ -109,6 +110,16 @@ def add_source(name):
     git(bare, "update-server-info")
 
 
+def scriptlet(name, line):
+    """Adds a command to what a published package runs on install."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    install = work / f"{name}.install"
+    install.write_text(install.read_text().replace("post_install() {", f"post_install() {{ {line};", 1))
+    git(work, "commit", "-q", "-a", "-m", "scriptlet")
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+
 def set_field(name, field, value):
     """Changes what the RPC says about a published package."""
     catalog = json.loads(CATALOG.read_text())
@@ -188,6 +199,8 @@ if __name__ == "__main__":
         append(*args)
     elif command == "add-source":
         add_source(*args)
+    elif command == "scriptlet":
+        scriptlet(*args)
     elif command == "set":
         set_field(*args)
     elif command == "rename-base":
