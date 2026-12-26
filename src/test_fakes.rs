@@ -203,6 +203,6 @@ pub fn report(severity: Severity, message: &str) -> Report {
             id: "fixture-notice",
             message: "noted".into(),
         }],
-        maintainer: None,
+        ..Report::default()
     }
 }

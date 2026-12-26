@@ -43,6 +43,7 @@ impl Session {
         fs::create_dir(root.join("decisions"))?;
         fs::create_dir(root.join("listings"))?;
         fs::create_dir(root.join("maintainers"))?;
+        fs::create_dir(root.join("origins"))?;
         fs::create_dir(root.join("digests"))?;
         fs::create_dir(root.join("names"))?;
         fs::create_dir(root.join("keys"))?;
@@ -180,6 +181,16 @@ impl Session {
 
     pub fn maintainer(&self, clone_dir: &Path) -> io::Result<Option<String>> {
         self.text("maintainers", clone_dir)
+    }
+
+    /// Where the programs come from, to remember with the maintainer.
+    pub fn record_origins(&self, clone_dir: &Path, origins: &[String]) -> io::Result<()> {
+        fs::write(self.record("origins", clone_dir)?, origins.join("\n"))
+    }
+
+    pub fn origins(&self, clone_dir: &Path) -> io::Result<Vec<String>> {
+        let stored = self.text("origins", clone_dir)?.unwrap_or_default();
+        Ok(stored.lines().map(String::from).collect())
     }
 
     pub fn decision(&self, clone_dir: &Path) -> io::Result<Option<Decision>> {

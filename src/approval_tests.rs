@@ -88,8 +88,8 @@ fn admission_records_the_maintainer_and_ends_the_block() {
         memory(&records, "d")
             .blocked(&report(Severity::Dangerous, "bad"))
             .expect("save");
-        admitted(&records, "pkg", Some("m".into())).expect("save");
-        admitted(&records, "pkg", None).expect("an orphan keeps the last one");
+        admitted(&records, "pkg", Some("m".into()), Vec::new()).expect("save");
+        admitted(&records, "pkg", None, Vec::new()).expect("an orphan keeps the last one");
         let expected = Record {
             maintainer: Some("m".into()),
             ..Record::default()
@@ -145,4 +145,17 @@ fn an_allowance_does_not_survive_a_new_version() {
     memory(&old).blocked(&bad).expect("save");
     allow(&records, "pkg").expect("allow");
     assert_eq!(memory(&new).uncovered(bad).1, 0);
+}
+
+#[test]
+fn admission_keeps_the_origins_until_another_version_tells_new_ones() {
+    let records = FakeRecords::default();
+    let admit = |origins: &[&str]| {
+        let origins = origins.iter().map(ToString::to_string).collect();
+        admitted(&records, "pkg", None, origins).expect("save");
+        records.stored("pkg").expect("record").origins
+    };
+    assert_eq!(admit(&["github.com/a/b"]), ["github.com/a/b"]);
+    assert_eq!(admit(&[]), ["github.com/a/b"]);
+    assert_eq!(admit(&["github.com/c/d"]), ["github.com/c/d"]);
 }

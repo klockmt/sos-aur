@@ -19,6 +19,8 @@ pub struct Approval {
 pub struct Record {
     /// AUR maintainer when the package was last admitted.
     pub maintainer: Option<String>,
+    /// Where its programs came from then, and their signing keys.
+    pub origins: Vec<String>,
     /// Suspicious findings the user said yes to, under the answer digest.
     pub answered: Option<Approval>,
     /// The same for those that need the exact recipe.
@@ -33,6 +35,7 @@ pub fn to_json(record: &Record) -> Vec<u8> {
     let value = json!({
         "version": VERSION,
         "maintainer": record.maintainer,
+        "origins": record.origins,
         "answered": record.answered.as_ref().map(approval_value),
         "answered_exact": record.answered_exact.as_ref().map(approval_value),
         "allowed": record.allowed.as_ref().map(approval_value),
@@ -48,6 +51,8 @@ pub fn from_json(bytes: &[u8]) -> Result<Record, String> {
     }
     Ok(Record {
         maintainer: optional(&value["maintainer"], text)?,
+        // Absent from records written before origins were kept.
+        origins: optional(&value["origins"], texts)?.unwrap_or_default(),
         answered: optional(&value["answered"], approval)?,
         answered_exact: optional(&value["answered_exact"], approval)?,
         allowed: optional(&value["allowed"], approval)?,
@@ -121,6 +126,13 @@ fn finding(value: &Value) -> Result<Finding, String> {
     })
 }
 
+fn texts(value: &Value) -> Result<Vec<String>, String> {
+    let listed = value
+        .as_array()
+        .ok_or_else(|| format!("{value}, expected a list of texts"))?;
+    listed.iter().map(text).collect()
+}
+
 fn text(value: &Value) -> Result<String, String> {
     value
         .as_str()
@@ -153,6 +165,7 @@ mod tests {
         };
         Record {
             maintainer: Some("someone".into()),
+            origins: vec!["github.com/o/r".into()],
             answered: Some(approval.clone()),
             answered_exact: Some(approval.clone()),
             allowed: None,
@@ -168,6 +181,13 @@ mod tests {
     }
 
     #[test]
+    fn a_record_without_origins_is_still_read() {
+        let old = br#"{"version":2,"maintainer":"a","answered":null,
+            "answered_exact":null,"allowed":null,"blocked":null}"#;
+        assert_eq!(from_json(old).map(|record| record.origins), Ok(Vec::new()));
+    }
+
+    #[test]
     fn anything_unexpected_is_an_error() {
         let good = String::from_utf8(to_json(&full())).expect("text");
         let broken = [
@@ -176,6 +196,7 @@ mod tests {
             good[..good.len() - 2].into(),
             good.replace("\"version\":2", "\"version\":1"),
             good.replace("\"someone\"", "7"),
+            good.replace("[\"github.com/o/r\"]", "\"github.com/o/r\""),
             good.replace("\"dangerous\":true", "\"dangerous\":\"yes\""),
             good.replace("\"digest\":\"abc\"", "\"digest\":null"),
         ];

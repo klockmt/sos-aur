@@ -49,6 +49,8 @@ pub struct Report {
     pub notices: Vec<Notice>,
     /// The AUR maintainer seen, to remember once the package is admitted.
     pub maintainer: Option<String>,
+    /// Where its programs come from and their signing keys, to remember too.
+    pub origins: Vec<String>,
 }
 
 impl Report {
@@ -66,6 +68,7 @@ impl Report {
         self.findings.extend(other.findings);
         self.notices.extend(other.notices);
         self.maintainer = other.maintainer.or(self.maintainer.take());
+        self.origins.extend(other.origins);
     }
 }
 
@@ -108,7 +111,7 @@ mod tests {
                 id: "fixture",
                 message: "m".into(),
             }],
-            maintainer: None,
+            ..Report::default()
         };
         assert_eq!(report.verdict(), Verdict::Clean);
     }

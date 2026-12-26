@@ -119,15 +119,19 @@ pub fn allow(records: &dyn Records, base: &str) -> Result<Option<Approval>, Stri
     Ok(Some(block))
 }
 
-/// Once a package is admitted for good, its maintainer is the one to compare
-/// the next version with.
+/// Once a package is admitted for good, its maintainer and origins are what
+/// the next version is compared with. What this version did not tell is kept.
 pub fn admitted(
     records: &dyn Records,
     base: &str,
     maintainer: Option<String>,
+    origins: Vec<String>,
 ) -> Result<(), String> {
     let mut record = records.load(base).unwrap_or_default();
     record.maintainer = maintainer.or(record.maintainer);
+    if !origins.is_empty() {
+        record.origins = origins;
+    }
     record.blocked = None;
     records.save(base, &record)
 }

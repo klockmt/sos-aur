@@ -86,6 +86,7 @@ impl Gate<'_> {
         if let Some(maintainer) = &report.maintainer {
             self.session.record_maintainer(package.dir, maintainer)?;
         }
+        self.session.record_origins(package.dir, &report.origins)?;
         self.settle(package, report)
     }
 
@@ -292,7 +293,8 @@ impl Gate<'_> {
     /// paru installs after this, so the package counts as approved.
     fn remember_admission(&mut self, package: &Package<'_>) -> io::Result<()> {
         let maintainer = self.session.maintainer(package.dir)?;
-        if let Err(why) = approval::admitted(self.records, package.base, maintainer) {
+        let origins = self.session.origins(package.dir)?;
+        if let Err(why) = approval::admitted(self.records, package.base, maintainer, origins) {
             self.not_remembered(&why);
         }
         Ok(())

@@ -92,7 +92,7 @@ impl Found {
         Report {
             notices: notices.collect(),
             findings: folded(&package, self.findings),
-            maintainer: None,
+            ..Report::default()
         }
     }
 }

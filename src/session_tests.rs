@@ -108,7 +108,7 @@ fn skips_accumulate_and_cannot_forge_lines() {
 }
 
 #[test]
-fn keeps_the_aur_urls_and_pending_maintainers() {
+fn keeps_the_aur_urls_and_pending_maintainers_and_origins() {
     let (dir, session) = started(false);
     assert!(session.aur().is_err(), "the shim did not say");
     let urls = AurUrls {
@@ -124,6 +124,10 @@ fn keeps_the_aur_urls_and_pending_maintainers() {
     session.record_maintainer(clone, "someone").expect("write");
     let found = session.maintainer(clone).expect("read");
     assert_eq!(found.as_deref(), Some("someone"));
+    assert!(session.origins(clone).expect("read").is_empty());
+    let origins = ["github.com/o/r".to_string(), "key:AB".to_string()];
+    session.record_origins(clone, &origins).expect("write");
+    assert_eq!(session.origins(clone).expect("read"), origins);
 }
 
 #[test]

@@ -235,17 +235,22 @@ fn a_listed_package_the_build_did_not_create_rejects() {
 }
 
 #[test]
-fn the_maintainer_is_recorded_only_once_the_archives_pass() {
+fn the_maintainer_and_origins_are_recorded_only_once_the_archives_pass() {
     let seen = |run: &Run| run.records.stored("pkg").and_then(|r| r.maintainer);
     for (archive, recorded) in [(None, Some("m")), (Some(Severity::Dangerous), None)] {
         let mut run = Run::new(None, archive);
         let dir = run.home.path().join("pkg");
         run.session.record_maintainer(&dir, "m").expect("pending");
         run.call(LIST);
+        // The recipe stage, run by the listing, writes what its report says.
+        let origins = ["github.com/o/r".to_string()];
+        run.session.record_origins(&dir, &origins).expect("pending");
         assert_eq!(seen(&run), None, "nothing built yet");
         run.built();
         run.call(BUILD);
         assert_eq!(seen(&run).as_deref(), recorded);
+        let kept = run.records.stored("pkg").map(|record| record.origins);
+        assert_eq!(kept.is_some_and(|kept| kept == origins), recorded.is_some());
     }
 }
 
