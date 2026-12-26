@@ -1,6 +1,6 @@
 //! Build isolation: every makepkg call runs inside `bwrap`. Recipe code sees
-//! the system directories, its clone without `.git`, and private copies of what
-//! it needs; everything it starts dies with the call. If that cannot be set up,
+//! the system directories, its clone with a blank `.git`, and private copies of
+//! what it needs; everything it starts dies with the call. If that cannot be set up,
 //! the package is rejected, and nothing turns it off.
 
 pub mod bwrap;
