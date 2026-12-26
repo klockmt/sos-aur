@@ -75,7 +75,7 @@ fn reads_what_makepkg_would_download_on_this_architecture() {
 #[test]
 fn harmless_blocks_only_blur_what_they_set() {
     let text = "_a=x\nif [[ $CARCH == aarch64 ]]; then\n _d=arm\nfi\n\
-                case ${CARCH} in\n x86_64 | amd64) _e=1 ;;\n *) _e=2 ;;\nesac\n\
+                case ${CARCH} in\n x86_64 | amd64) _e=1 ;;\n *) return 1 ;;\nesac\n\
                 [[ -n $_a ]] && _f=1\nshopt -s extglob\nexport _g=2\n: \"${_h:=def}\"\n\
                 : \"${arch[@]}\"\nsource=(\"https://h/$_a/$_g/$_h\")\nbuild() { :; }\n";
     assert_eq!(entries(text), ["https://h/x/2/def"]);

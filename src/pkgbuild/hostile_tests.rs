@@ -211,3 +211,17 @@ fn text_that_grows_without_end_is_given_up_on() {
         assert!(started.elapsed().as_secs() < 5, "{:.60}", case);
     }
 }
+
+#[test]
+fn only_a_return_that_stops_makepkg_is_read_past() {
+    // `source` then fails and makepkg exits, so nothing is downloaded.
+    none_disagree(&[
+        "source=(a)\ncase x in y) return 1 ;; esac\nsource=(b)\n",
+        "source=(a)\nreturn 1\nsource=(b)\n",
+        "source=(a)\nreturn 0\nsource=(b)\n",
+        "source=(a)\nreturn 256\nsource=(b)\n",
+        "source=(a)\n_x=0\nreturn $_x\nsource=(b)\n",
+        "source=(a)\nreturn 1 2\nsource=(b)\n",
+        "source=(a)\nreturn -- 0\nsource=(b)\n",
+    ]);
+}

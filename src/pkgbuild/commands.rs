@@ -16,6 +16,7 @@ impl Walker<'_> {
         let words = self.arguments(false)?;
         match name {
             "true" | "echo" => Ok(()),
+            "return" if gives_up(&words) => Ok(()),
             "printf" | "msg" | "msg2" | "warning" | "error" => self.format(name, words.first()),
             "shopt" if only_globbing(&words) => Ok(()),
             "export" => self.export(&words, conditional),
@@ -105,6 +106,16 @@ impl Walker<'_> {
         self.vars.set(name, value);
         Ok(())
     }
+}
+
+/// `return 1` to `255`: `source` fails and makepkg exits, so either the branch
+/// is not taken or nothing at all is downloaded. Any other `return` only stops
+/// the reading, with what was set so far in force.
+fn gives_up(words: &[Word]) -> bool {
+    let [status] = words else {
+        return false;
+    };
+    plain(status).is_some_and(|status| status.parse::<u8>().is_ok_and(|status| status > 0))
 }
 
 /// Whether a `printf` format has a `%n`, with whatever flags and width.
