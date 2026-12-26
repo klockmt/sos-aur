@@ -51,6 +51,7 @@ impl Fixtures {
     fn check(self) -> Report {
         let runner: Rc<dyn Runner> = Rc::new(FakeRunner::replying(self.replies));
         let checks = BuiltArchives {
+            traur: Traur::new(runner.clone()),
             installed: Box::new(FakeInstalled::default()),
             runner,
         };

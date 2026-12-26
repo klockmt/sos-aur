@@ -15,8 +15,9 @@ use crate::checks::{CheckError, Recipe, RecipeCheck};
 use crate::extra_scan;
 use crate::private_dir::PrivateDir;
 use crate::runner::{Call, Runner};
+use crate::synthetic::TextFile;
 use crate::traur_report::{self, Scanned};
-use crate::verdict::Report;
+use crate::verdict::{Finding, Report};
 
 /// It may fetch its list of compromised packages, with a 10 s limit of its own.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -30,9 +31,26 @@ impl Traur {
         Self { runner }
     }
 
+    /// What traur says about one file on its own, such as a script taken from a
+    /// built archive, with `name` wherever traur named a copy of it.
+    pub fn text_findings(&self, file: &TextFile, name: &str) -> Result<Vec<Finding>, String> {
+        let config = empty_config()?;
+        let scan = |dir: &Path| self.scan_dir(dir, config.path());
+        let copies = extra_scan::scan_copies(file, &scan)?;
+        let renamed = |text: String| {
+            let names = copies.names.iter();
+            names.fold(text, |text, copy| text.replace(copy, name))
+        };
+        let findings = copies.findings.into_iter().map(|mut finding| {
+            finding.message = renamed(finding.message);
+            finding.detail = finding.detail.map(renamed);
+            finding
+        });
+        Ok(findings.collect())
+    }
+
     fn scan(&self, recipe: &Recipe<'_>) -> Result<Report, String> {
-        let config = PrivateDir::create(&env::temp_dir())
-            .map_err(|error| format!("no empty configuration directory: {error}"))?;
+        let config = empty_config()?;
         let scan = |dir: &Path| self.scan_dir(dir, config.path());
         let first = scan(recipe.clone_dir)?;
         extra_scan::extend(first, recipe.clone_dir, self.runner.as_ref(), &scan)
@@ -54,6 +72,11 @@ impl Traur {
             format!("{why}; traur said: {}", said.trim())
         })
     }
+}
+
+fn empty_config() -> Result<PrivateDir, String> {
+    PrivateDir::create(&env::temp_dir())
+        .map_err(|error| format!("no empty configuration directory: {error}"))
 }
 
 impl RecipeCheck for Traur {
@@ -128,6 +151,20 @@ mod tests {
         assert!(Path::new(&scanned).ends_with("recipe-files"));
         let failing = Rc::new(FakeRunner::replying([Ok(ok), Err("gone".into())]));
         assert!(checked_in(dir.path(), &failing).is_err());
+    }
+
+    #[test]
+    fn a_single_file_is_scanned_under_copies() {
+        let runner = Rc::new(FakeRunner::answering(0, CLEAN));
+        let file = TextFile {
+            path: "a.install".into(),
+            text: "true\n".into(),
+            shell: true,
+            exact_only: false,
+        };
+        let findings = Traur::new(runner.clone()).text_findings(&file, "name");
+        assert_eq!(findings, Ok(Vec::new()));
+        assert!(Path::new(&runner.calls()[0].args[2]).ends_with("recipe-files"));
     }
 
     #[test]

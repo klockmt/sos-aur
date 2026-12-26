@@ -125,9 +125,25 @@ impl Sorted {
     }
 }
 
-/// One file per scan, so that each finding belongs to a known file and its
-/// rating does not depend on the neighbours.
+/// What one file's scan says, still under the names of its copies.
+pub struct Copies {
+    pub findings: Vec<Finding>,
+    pub names: Vec<String>,
+}
+
 fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
+    let Copies { findings, names } = scan_copies(file, scan)?;
+    Ok(findings
+        .into_iter()
+        .map(|found| restore(found, &names, &file.path))
+        .map(|found| mark(found, file.exact_only))
+        .collect())
+}
+
+/// One file per scan, so that each finding belongs to a known file and its
+/// rating does not depend on the neighbours. Only a shell file keeps a
+/// dangerous one.
+pub fn scan_copies(file: &TextFile, scan: &Scan<'_>) -> Result<Copies, String> {
     let failed = |error: std::io::Error| format!("cannot prepare the second scan: {error}");
     let private = PrivateDir::create(&env::temp_dir()).map_err(failed)?;
     // The name is part of traur's analysis, so it is a fixed, neutral one.
@@ -135,10 +151,10 @@ fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     std::fs::create_dir(&dir).map_err(failed)?;
     let names = synthetic::write(&dir, file).map_err(failed)?;
     let findings = scan(&dir)?.report.findings.into_iter();
-    Ok(findings
-        .map(|found| restore(cap(found, file.shell), &names, &file.path))
-        .map(|found| mark(found, file.exact_only))
-        .collect())
+    Ok(Copies {
+        findings: findings.map(|found| cap(found, file.shell)).collect(),
+        names,
+    })
 }
 
 /// What the answer digest leaves out must not be covered by it: `.SRCINFO` and

@@ -1,6 +1,8 @@
 //! Checks of the built package archives, before paru installs them. Every
 //! archive is read; a finding in any of them concerns the whole package base.
 
+mod commands;
+mod exec;
 mod files;
 mod finding;
 #[cfg(test)]
@@ -9,7 +11,9 @@ mod installed;
 mod pkginfo;
 mod place;
 mod privilege;
+mod referenced;
 mod rules;
+mod script;
 mod structure;
 mod units;
 
@@ -24,11 +28,14 @@ use crate::archive::{self, Contents, Failure};
 use crate::checks::{ArchiveCheck, Built, CheckError};
 use crate::listing;
 use crate::runner::Runner;
+use crate::traur::Traur;
 use crate::verdict::{Finding, Report, Severity};
 use finding::{Found, Level, short};
 use installed::{Installed, SystemInstalled};
 use pkginfo::{Declared, PkgInfo};
 use privilege::Privilege;
+use referenced::Referenced;
+use script::{Scripts, When};
 
 const DATABASE: &str = "/var/lib/pacman";
 /// How many faults of a malformed archive are spelled out.
@@ -37,6 +44,7 @@ const FAULTS: usize = 3;
 pub struct BuiltArchives {
     runner: Rc<dyn Runner>,
     installed: Box<dyn Installed>,
+    traur: Traur,
 }
 
 impl BuiltArchives {
@@ -48,6 +56,7 @@ impl BuiltArchives {
     pub fn new(runner: Rc<dyn Runner>) -> Self {
         let installed = SystemInstalled::new(runner.clone(), PathBuf::from(DATABASE));
         Self {
+            traur: Traur::new(runner.clone()),
             installed: Box::new(installed),
             runner,
         }
@@ -65,13 +74,30 @@ impl BuiltArchives {
             names: built.declared,
         };
         pkginfo::judge(&info, &declared, &mut found);
-        self.contents(&contents, &mut found);
+        self.contents(path, &contents, &mut found);
         found.report()
     }
 
-    fn contents(&self, contents: &Contents, found: &mut Found) {
+    fn contents(&self, path: &Path, contents: &Contents, found: &mut Found) {
         let installed = self.installed.as_ref();
-        files::judge(&contents.entries, &Privilege { installed }, found);
+        let privilege = Privilege { installed };
+        let run = files::judge(&contents.entries, &privilege, found);
+        let mut scripts = Scripts::new(&self.traur, installed);
+        let installs = contents.entries.iter().filter(|e| e.path == ".INSTALL");
+        for entry in installs.clone() {
+            scripts.install(entry, found);
+        }
+        for entry in &run.scripts {
+            let hook = entry.path.ends_with(".hook");
+            let when = if hook { When::Installing } else { When::Later };
+            scripts.file(entry, when, found);
+        }
+        let referenced = Referenced {
+            installing: referenced::named(installs, &run.scripts),
+            linked: run.referenced,
+        };
+        let runner = self.runner.as_ref();
+        referenced::scan(&referenced, path, contents, runner, &mut scripts, found);
     }
 }
 

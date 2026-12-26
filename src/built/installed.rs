@@ -23,7 +23,6 @@ pub struct Status {
     pub gid: u64,
 }
 
-#[allow(dead_code)] // the install script is read once scripts are scanned
 pub trait Installed {
     /// Whether the installed `package` owns the file at `path`, absolute.
     fn owns(&self, package: &str, path: &Path) -> bool;

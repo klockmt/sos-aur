@@ -14,7 +14,6 @@ use crate::archive::{Entry, Kind, hex};
 
 /// What is left to read once every member has been judged.
 #[derive(Default)]
-#[allow(dead_code)] // read once scripts are scanned
 pub struct Run<'a> {
     /// Members that hold code which will run.
     pub scripts: Vec<&'a Entry>,

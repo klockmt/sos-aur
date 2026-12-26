@@ -1,0 +1,87 @@
+use std::env;
+use std::fs;
+use std::rc::Rc;
+
+use super::*;
+use crate::archive::fixture::{Member, tar};
+use crate::built::fixture::{FakeInstalled, file, link};
+use crate::private_dir::PrivateDir;
+use crate::runner::Output;
+use crate::test_fakes::FakeRunner;
+use crate::traur::Traur;
+
+#[test]
+fn install_scripts_and_hooks_name_the_files_they_run() {
+    let install = file(".INSTALL", "post_install() { /usr/lib/a/setup; }\n");
+    let hook = file("etc/pacman.d/hooks/a.hook", "Exec = /usr/bin/b --x\n");
+    let other = file("etc/profile.d/c.sh", "/usr/bin/c\n");
+    let found = named([&install].into_iter(), &[&hook, &other]);
+    let expected = ["usr/bin/b", "usr/lib/a/setup"];
+    assert_eq!(found.into_iter().collect::<Vec<_>>(), expected);
+}
+
+fn reply(stdout: Vec<u8>) -> Result<Output, String> {
+    Ok(Output {
+        status: 0,
+        stdout,
+        stderr: Vec::new(),
+    })
+}
+
+/// The files traur was given, after reading the archive again when needed.
+fn scanned(entries: Vec<Entry>, members: &[Member], names: &str) -> Vec<&'static str> {
+    let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+    let path = dir.path().join("a-1-1-any.pkg.tar");
+    fs::write(&path, tar(members)).expect("write");
+    let clean = br#"{"schema_version":2,"status":"complete","tier":"Ok","signals":[]}"#;
+    let replies = [
+        reply(tar(members)),
+        reply(names.into()),
+        reply(clean.to_vec()),
+        reply(clean.to_vec()),
+    ];
+    let runner = Rc::new(FakeRunner::replying(replies));
+    let traur = Traur::new(runner.clone());
+    let mut scripts = Scripts {
+        traur: &traur,
+        installed: &FakeInstalled::default(),
+        scans: 0,
+    };
+    let contents = Contents {
+        entries,
+        failure: None,
+    };
+    let referenced = Referenced {
+        installing: BTreeSet::from(["usr/lib/a".to_string()]),
+        linked: BTreeSet::new(),
+    };
+    let mut found = Found::new("pkg");
+    scan(
+        &referenced,
+        &path,
+        &contents,
+        runner.as_ref(),
+        &mut scripts,
+        &mut found,
+    );
+    runner.calls().iter().map(|call| call.program).collect()
+}
+
+#[test]
+fn a_named_script_not_kept_is_read_again_and_scanned() {
+    let mut unread = file("usr/lib/a", "#!/bin/sh\n");
+    unread.text = None;
+    let members = [Member::file("usr/lib/a", b"#!/bin/sh\ntrue\n")];
+    let programs = scanned(vec![unread], &members, "usr/lib/a\n");
+    assert_eq!(programs, ["bsdcat", "bsdtar", "traur"]);
+}
+
+#[test]
+fn what_is_kept_already_is_not_read_twice_and_a_binary_is_not_scanned() {
+    let script = file("usr/lib/a", "#!/bin/sh\n");
+    assert_eq!(scanned(vec![script], &[], ""), ["traur"]);
+    let binary = file("usr/lib/a", "\x7fELF");
+    assert_eq!(scanned(vec![binary], &[], ""), Vec::<&str>::new());
+    let link = link("usr/lib/a", Kind::Symlink, "b");
+    assert_eq!(scanned(vec![link], &[], ""), Vec::<&str>::new());
+}

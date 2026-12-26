@@ -65,6 +65,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   themselves, pacman hooks, sudoers, polkit, kernel modules and other ways to
   run at boot or as root are suspicious; a privilege the installed version
   already has is only noted.
+- traur reads the `.INSTALL` of a built archive, which can differ from the
+  recipe's, and the scripts that it or a hook names. Enabling a service or
+  setting file capabilities there is suspicious.
 
 ### Security
 

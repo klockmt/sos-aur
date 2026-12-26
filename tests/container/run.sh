@@ -9,7 +9,7 @@ readonly here
 readonly image=sos-aur-test
 # The slowest first, so that the others run beside them.
 readonly scenarios=(
-    real_archive_kinds real_archive_dangerous
+    real_archive_kinds real_archive_dangerous real_archive_install_script
     real_archive_hostile real_archive_remembered_content
     control_no_gate early_bad_last early_bad_first upgrade reject_after_build
     cached_build_hook_only cached_packagelist_check fresh_archive_check
