@@ -1,0 +1,345 @@
+//! Entries of the watched places that no package owns. Having no owner is
+//! normal for what the user and their tools make, so an entry is judged by what
+//! it would run, except in the places that are nearly always empty.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use crate::after::item::{Item, Kind};
+use crate::after::pacman::Pacman;
+use crate::after::places::{Subject, subject_of};
+use crate::after::snapshot::{Snapshot, Sources};
+use crate::verdict::{Finding, Severity};
+
+use super::programs::{self, Command};
+
+/// Larger than any real unit or settings file.
+const MAX_TEXT: u64 = 1 << 20;
+const TEMPORARY: [&str; 4] = ["/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/"];
+/// Where packages put their files and administrators do not.
+const VENDOR: [&str; 2] = ["usr/lib", "usr/share"];
+/// Where an administrator puts their own programs.
+const ADMINISTERED: [&str; 2] = ["usr/local", "opt"];
+const SETUID: u32 = 0o6000;
+
+/// What the entries showed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct System {
+    pub findings: Vec<Finding>,
+    pub unchecked: BTreeSet<String>,
+    /// Entries that start programs, belong to no package and need no line.
+    pub unlisted: usize,
+}
+
+/// One unowned entry and what it would run.
+struct Entry {
+    path: PathBuf,
+    /// The user's own, as opposed to the system's.
+    user: bool,
+    restarts: bool,
+    commands: Vec<Command>,
+    /// What to say of it whatever it runs.
+    alone: Option<String>,
+}
+
+pub fn judge(sources: &Sources, snapshot: &Snapshot) -> System {
+    let mut system = System::default();
+    accounts(snapshot, &mut system);
+    preload(sources, &mut system);
+    closed(sources, snapshot, &mut system);
+    let entries = entries(sources, snapshot, &mut system);
+    match owned(sources, snapshot, &entries) {
+        Ok(owned) => entries
+            .iter()
+            .for_each(|entry| one(sources, &owned, entry, &mut system)),
+        Err(why) => {
+            system.unchecked.insert(why);
+        }
+    }
+    system
+}
+
+fn found(severity: Severity, message: String) -> Finding {
+    Finding {
+        id: "unowned".into(),
+        severity,
+        message,
+        detail: None,
+        rememberable: true,
+        exact_only: false,
+    }
+}
+
+fn accounts(snapshot: &Snapshot, system: &mut System) {
+    let root = snapshot
+        .accounts
+        .users
+        .iter()
+        .filter(|u| u.uid == 0 && u.name != "root");
+    system.findings.extend(root.map(|user| {
+        let message = format!("the user {} has uid 0, so it is a second root", user.name);
+        found(Severity::Dangerous, message)
+    }));
+}
+
+/// Anything in it is loaded into every program.
+fn preload(sources: &Sources, system: &mut System) {
+    let path = sources.layout.system.join("etc/ld.so.preload");
+    let at = path.display();
+    let text = match read(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+        Err(error) => {
+            let why = format!("{at}: cannot read it: {}", error.kind());
+            system.unchecked.insert(why);
+            return;
+        }
+    };
+    let lines = text.lines().map(str::trim);
+    let loaded = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let loaded: Vec<&str> = loaded.collect();
+    if !loaded.is_empty() {
+        let message = format!("{at} loads {} into every program", loaded.join(", "));
+        system.findings.push(found(Severity::Dangerous, message));
+    }
+}
+
+/// Directories only root can list, in one line.
+fn closed(sources: &Sources, snapshot: &Snapshot, system: &mut System) {
+    let home = sources.layout.home.as_deref();
+    let closed: Vec<String> = snapshot
+        .items
+        .iter()
+        .filter(|(path, item)| {
+            matches!(item.kind, Kind::Closed(_)) && !home.is_some_and(|h| path.starts_with(h))
+        })
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    if !closed.is_empty() {
+        let why = format!("only root can list {}", closed.join(", "));
+        system.unchecked.insert(why);
+    }
+}
+
+fn read(path: &Path) -> io::Result<String> {
+    let found = fs::metadata(path)?;
+    if !found.is_file() || found.len() > MAX_TEXT {
+        return Err(io::Error::other("not a small plain file"));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_TEXT)
+        .read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The unowned files and links, with the programs of those that start some.
+fn entries(sources: &Sources, snapshot: &Snapshot, system: &mut System) -> Vec<Entry> {
+    let unowned = snapshot.items.iter().filter(|(path, item)| {
+        let file = matches!(item.kind, Kind::File(_) | Kind::Link { .. });
+        file && !snapshot.owners.contains_key(*path) && !left_by_pacman(path)
+    });
+    unowned
+        .filter_map(|(path, item)| entry(sources, snapshot, path, item, system))
+        .collect()
+}
+
+fn left_by_pacman(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|end| end == "pacnew" || end == "pacsave")
+}
+
+fn user_owned(sources: &Sources, path: &Path) -> bool {
+    let layout = &sources.layout;
+    let own = [&layout.home, &layout.config, &layout.data, &layout.state];
+    own.into_iter().flatten().any(|dir| path.starts_with(dir))
+}
+
+fn entry(
+    sources: &Sources,
+    snapshot: &Snapshot,
+    path: &Path,
+    item: &Item,
+    system: &mut System,
+) -> Option<Entry> {
+    // A link to nothing turns the entry off.
+    if fs::canonicalize(path).is_ok_and(|to| to == Path::new("/dev/null")) {
+        return None;
+    }
+    let (starts, alone) = match subject_of(&snapshot.watched, path) {
+        Subject::Program => (false, program(sources, path, item)),
+        // `preload` has read the other file of this subject.
+        Subject::Preload if !path.ends_with("etc/ld.so.preload") => {
+            libraries(path, system);
+            (false, None)
+        }
+        Subject::Service
+        | Subject::Cron
+        | Subject::Autostart
+        | Subject::PacmanHook
+        | Subject::Kernel
+        | Subject::DBus
+        | Subject::Boot
+        | Subject::Login
+        | Subject::Shell => (true, vendor(sources, path)),
+        _ => (false, vendor(sources, path)),
+    };
+    let text = if starts { text(path, system) } else { None };
+    (text.is_some() || alone.is_some()).then(|| {
+        let text = text.unwrap_or_default();
+        let home = sources.layout.home.as_deref();
+        Entry {
+            path: path.into(),
+            user: user_owned(sources, path),
+            restarts: text.lines().any(|line| line.trim() == "Restart=always"),
+            commands: programs::commands(path, &text, home),
+            alone,
+        }
+    })
+}
+
+/// Nothing puts an unowned file among the packaged programs on a normal system.
+fn program(sources: &Sources, path: &Path, item: &Item) -> Option<String> {
+    let at = path.display();
+    if path.parent() == Some(&*sources.layout.system.join("usr/bin")) {
+        return Some(format!(
+            "{at} is a program in /usr/bin that no package owns"
+        ));
+    }
+    let raised = item.mode & SETUID != 0 && !matches!(item.kind, Kind::Link { .. });
+    raised.then(|| format!("{at} runs with more rights and no package owns it"))
+}
+
+fn vendor(sources: &Sources, path: &Path) -> Option<String> {
+    let root = &sources.layout.system;
+    let inside = VENDOR.iter().any(|dir| path.starts_with(root.join(dir)));
+    let at = path.display();
+    inside.then(|| format!("{at} is where only packages put files, and no package owns it"))
+}
+
+/// Libraries from a place anyone can write to.
+fn libraries(path: &Path, system: &mut System) {
+    let text = read(path).unwrap_or_default();
+    let lines = text.lines().map(str::trim);
+    let odd = lines.filter(|line| {
+        TEMPORARY.iter().any(|dir| line.starts_with(dir)) || line.starts_with("/home/")
+    });
+    let found_at: Vec<&str> = odd.collect();
+    if !found_at.is_empty() {
+        let (path, from) = (path.display(), found_at.join(", "));
+        let message = format!("{path} makes libraries load from {from}");
+        system.findings.push(found(Severity::Suspicious, message));
+    }
+}
+
+/// What a file that says what to run says; a compiled one says nothing.
+fn text(path: &Path, system: &mut System) -> Option<String> {
+    match read(path) {
+        Ok(text) if text.starts_with("\x7fELF") => Some(String::new()),
+        Ok(text) => Some(text),
+        Err(error) => {
+            if error.kind() == io::ErrorKind::PermissionDenied {
+                let why = format!("{}: only root can read it", path.display());
+                system.unchecked.insert(why);
+            }
+            None
+        }
+    }
+}
+
+/// Which of the entries, and of what they run, a package owns after all.
+fn owned(
+    sources: &Sources,
+    snapshot: &Snapshot,
+    entries: &[Entry],
+) -> Result<BTreeSet<PathBuf>, String> {
+    let programs = entries.iter().flat_map(|entry| {
+        let named = entry.commands.iter().flat_map(|c| c.paths.iter());
+        let named = named.map(|path| on_system(sources, path));
+        named.chain([entry.path.clone()])
+    });
+    let wanted: BTreeSet<PathBuf> = programs
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .collect();
+    let pacman: &Pacman = &sources.pacman;
+    let owners: BTreeMap<PathBuf, String> = pacman.owners(&snapshot.installed, &wanted)?;
+    Ok(owners.into_keys().collect())
+}
+
+fn one(sources: &Sources, owned: &BTreeSet<PathBuf>, entry: &Entry, system: &mut System) {
+    let target = fs::canonicalize(&entry.path).ok();
+    if target.is_some_and(|to| owned.contains(&to)) {
+        return;
+    }
+    let run = entry
+        .commands
+        .iter()
+        .find_map(|command| run(sources, owned, entry, command));
+    let finding = run.or_else(|| entry.alone.clone());
+    match finding {
+        Some(message) => system.findings.push(found(Severity::Suspicious, message)),
+        None => system.unlisted += 1,
+    }
+}
+
+/// What is wrong with one command line of `entry`, if anything.
+fn run(
+    sources: &Sources,
+    owned: &BTreeSet<PathBuf>,
+    entry: &Entry,
+    command: &Command,
+) -> Option<String> {
+    let at = entry.path.display();
+    command.paths.iter().enumerate().find_map(|(index, path)| {
+        if TEMPORARY.iter().any(|dir| path.starts_with(dir)) {
+            return Some(format!("{at} runs {path}, in a temporary directory"));
+        }
+        let real = fs::canonicalize(on_system(sources, path)).ok()?;
+        let script = index > 0 && command.interpreted;
+        if owned.contains(&real) || !(script || executable(&real)) {
+            return None;
+        }
+        let odd = match entry.user {
+            true => entry.restarts && compiled(&real),
+            false => !administered(sources, &real),
+        };
+        let why = match entry.user {
+            true => "a compiled program no package owns, and restarts it for ever",
+            false => "which no package owns",
+        };
+        odd.then(|| format!("{at} runs {path}, {why}"))
+    })
+}
+
+/// Where the path a command names is, which differs for a made-up system.
+fn on_system(sources: &Sources, path: &str) -> PathBuf {
+    let root = &sources.layout.system;
+    match Path::new(path).starts_with(root) {
+        true => path.into(),
+        false => root.join(path.trim_start_matches('/')),
+    }
+}
+
+fn administered(sources: &Sources, path: &Path) -> bool {
+    let root = &sources.layout.system;
+    ADMINISTERED
+        .iter()
+        .any(|dir| path.starts_with(root.join(dir)))
+}
+
+fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn compiled(path: &Path) -> bool {
+    let mut head = [0; 4];
+    let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
+    read.is_ok() && head == *b"\x7fELF"
+}
+
+#[cfg(test)]
+#[path = "system_tests.rs"]
+mod tests;

@@ -1,0 +1,191 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+use crate::after::fake_system::FakeSystem;
+
+fn program_file(system: &FakeSystem, at: &str, content: &str) {
+    system.write(at, content);
+    let path = system.path(at);
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("mode");
+}
+
+fn judged(system: &FakeSystem) -> System {
+    let sources = system.sources();
+    let snapshot = sources.take().expect("snapshot");
+    judge(&sources, &snapshot)
+}
+
+fn messages(found: &System) -> Vec<&str> {
+    found.findings.iter().map(|f| f.message.as_str()).collect()
+}
+
+fn unit(system: &FakeSystem, at: &str, run: &str, extra: &str) {
+    system.write(at, &format!("[Service]\nExecStart={run}\n{extra}"));
+}
+
+#[test]
+fn a_clean_system_says_nothing() {
+    let system = FakeSystem::new();
+    program_file(&system, "usr/bin/a", "x");
+    unit(
+        &system,
+        "usr/lib/systemd/system/a.service",
+        "/usr/bin/a",
+        "",
+    );
+    system.install("a-1-1", &["usr/bin/a", "usr/lib/systemd/system/a.service"]);
+    system.link(
+        "etc/systemd/system/multi-user.target.wants/a.service",
+        "../../../../usr/lib/systemd/system/a.service",
+    );
+    let found = judged(&system);
+    assert_eq!(found, System::default(), "{found:?}");
+}
+
+#[test]
+fn a_unit_the_user_wrote_for_their_own_program_is_only_counted() {
+    let system = FakeSystem::new();
+    program_file(&system, "usr/local/bin/mine", "#!/bin/sh\n");
+    unit(
+        &system,
+        "etc/systemd/system/mine.service",
+        "/usr/local/bin/mine",
+        "Restart=always\n",
+    );
+    program_file(&system, "home/u/bin/tool", "#!/bin/sh\n");
+    unit(
+        &system,
+        "home/u/.config/systemd/user/t.service",
+        "/home/u/bin/tool",
+        "Restart=always\n",
+    );
+    let found = judged(&system);
+    assert_eq!(messages(&found), Vec::<&str>::new());
+    assert_eq!(found.unlisted, 2);
+}
+
+#[test]
+fn an_unowned_unit_running_an_unowned_program_is_told() {
+    let system = FakeSystem::new();
+    program_file(&system, "var/lib/abc/abc", "\x7fELF");
+    unit(
+        &system,
+        "etc/systemd/system/abc.service",
+        "/var/lib/abc/abc",
+        "Restart=always\n",
+    );
+    let found = judged(&system);
+    let said = messages(&found);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("abc.service runs /var/lib/abc/abc"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_shape_of_the_2026_persistence_in_a_home_is_told() {
+    let system = FakeSystem::new();
+    program_file(&system, "home/u/.cache/x/x", "\x7fELF");
+    unit(
+        &system,
+        "home/u/.config/systemd/user/x.service",
+        "/home/u/.cache/x/x",
+        "Restart=always\n",
+    );
+    let found = judged(&system);
+    assert!(
+        messages(&found)[0].contains("restarts it for ever"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_temporary_directory_is_told_even_with_nothing_there() {
+    let system = FakeSystem::new();
+    system.write("etc/cron.d/x", "* * * * * root /dev/shm/x\n");
+    let found = judged(&system);
+    assert!(
+        messages(&found)[0].contains("temporary directory"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_script_handed_to_an_interpreter_counts_without_the_executable_bit() {
+    let system = FakeSystem::new();
+    program_file(&system, "usr/bin/python", "x");
+    system.install("python-1-1", &["usr/bin/python"]);
+    system.write("var/x/y.py", "x");
+    unit(
+        &system,
+        "etc/systemd/system/y.service",
+        "/usr/bin/python /var/x/y.py",
+        "",
+    );
+    assert_eq!(messages(&judged(&system)).len(), 1);
+}
+
+#[test]
+fn preload_extra_root_and_unowned_programs_are_told() {
+    let system = FakeSystem::new();
+    system.write("etc/ld.so.preload", "# none\n/usr/lib/x.so\n");
+    system.append("etc/passwd", "toor:x:0:0::/root:/bin/sh\n");
+    program_file(&system, "usr/bin/strange", "x");
+    let found = judged(&system);
+    let said = messages(&found).join("\n");
+    for part in [
+        "ld.so.preload loads /usr/lib/x.so",
+        "toor has uid 0",
+        "usr/bin/strange",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+}
+
+#[test]
+fn a_masked_unit_and_a_commented_preload_are_nothing() {
+    let system = FakeSystem::new();
+    system.link("etc/systemd/system/a.service", "/dev/null");
+    system.write("etc/ld.so.preload", "#/usr/lib/x.so\n\n");
+    assert_eq!(judged(&system), System::default());
+}
+
+#[test]
+fn a_preload_is_told_once() {
+    let system = FakeSystem::new();
+    system.write("etc/ld.so.preload", "/tmp/x.so\n");
+    system.write("etc/ld.so.conf.d/a.conf", "/tmp/lib\n");
+    let found = judged(&system);
+    assert_eq!(found.findings.len(), 2, "{found:?}");
+}
+
+#[test]
+fn an_unowned_file_where_only_packages_write_is_told() {
+    let system = FakeSystem::new();
+    system.write("usr/lib/security/pam_x.so", "\x7fELF /tmp/junk");
+    system.write("usr/share/polkit-1/rules.d/1.rules", "x");
+    system.write("usr/lib/x", "x");
+    system.link("usr/bin/l", "../lib/x");
+    let found = judged(&system);
+    let said = messages(&found).join("\n");
+    for part in [
+        "pam_x.so is where only packages",
+        "1.rules is where only",
+        "usr/bin/l is a program",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
+    assert_eq!(found.findings.len(), 3, "{said}");
+}
+
+#[test]
+fn a_link_into_a_package_is_nothing() {
+    let system = FakeSystem::new();
+    program_file(&system, "usr/lib/pkg/x", "x");
+    system.install("pkg-1-1", &["usr/lib/pkg/x"]);
+    system.link("usr/bin/x", "../lib/pkg/x");
+    let found = judged(&system);
+    assert_eq!(found, System::default(), "{found:?}");
+}
