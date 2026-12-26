@@ -46,6 +46,8 @@ fn log_of(clone_dir: &Path) -> Vec<OsString> {
         "--no-ext-diff",
         "--no-color",
         "--patch",
+        // A .gitattributes in the recipe can call the file binary.
+        "--text",
         // Enough context to show the whole file.
         "--unified=100000",
         "--format=%x01%ct",
@@ -95,16 +97,18 @@ pub fn added_since(versions: &[Version], place: &Place, since: u64) -> bool {
         version.places.iter().any(related)
     };
     let run = versions.iter().take_while(|v| naming(v)).count();
-    if run == versions.len() {
+    if run == versions.len() && run > 0 {
         return false;
     }
-    // None naming it at all: what is downloaded is not what is shown.
+    // None naming it, or none to look at: it has not been seen before.
     run == 0 || versions[run - 1].date >= since
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::private_dir::PrivateDir;
+    use crate::runner::SystemRunner;
     use crate::test_fakes::FakeRunner;
 
     const LOG: &str = "\u{1}300\n\ndiff --git a/.SRCINFO b/.SRCINFO\n--- a/.SRCINFO\n\
@@ -165,5 +169,46 @@ mod tests {
     fn a_failing_git_is_an_error() {
         let runner = FakeRunner::answering(128, "");
         assert!(past(&runner, Path::new("/clone"), "x86_64").is_err());
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let setup = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+        let status = std::process::Command::new("git")
+            .args(setup)
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status();
+        assert!(status.is_ok_and(|status| status.success()), "{args:?}");
+    }
+
+    fn commit(dir: &Path, name: &str, content: &str) {
+        std::fs::write(dir.join(name), content).expect("write");
+        git(dir, &["add", name]);
+        git(dir, &["commit", "-q", "-m", name]);
+    }
+
+    #[test]
+    fn attributes_in_the_recipe_cannot_hide_its_history() {
+        for attribute in ["-diff", "binary"] {
+            let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+            let repo = dir.path();
+            git(repo, &["init", "-q"]);
+            let srcinfo = |owner| format!("source = https://github.com/{owner}/a/x\n");
+            commit(repo, ".SRCINFO", &srcinfo("old"));
+            commit(repo, ".gitattributes", &format!(".SRCINFO {attribute}\n"));
+            commit(repo, ".SRCINFO", &srcinfo("new"));
+            let found = past(&SystemRunner::from_env(), repo, "x86_64").expect("history");
+            let places: Vec<_> = found.iter().map(|version| &version.places).collect();
+            let of = |owner| [place(&format!("https://github.com/{owner}/a"))].into();
+            assert_eq!(places, [&of("new"), &of("old")], "{attribute}");
+        }
+    }
+
+    #[test]
+    fn a_recipe_with_no_version_to_look_at_has_only_just_named_it() {
+        assert!(added_since(&[], &place("https://h.example/x"), 0));
     }
 }

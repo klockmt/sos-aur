@@ -13,8 +13,15 @@ use crate::runner::{Call, Output, SystemRunner};
 use crate::test_fakes::{FakeRecords, rpc_reply};
 use crate::verdict::Verdict;
 
-/// pacman knows no package, the history has no version, the AUR says the
-/// package is old, and GitHub publishes `published` for `tool.deb`.
+/// One old version of the recipe, naming every host these tests download from.
+const HISTORY: &str = "\u{1}100\n@@ -0,0 +1,3 @@\n\
+    +source = https://github.com/o/tool/x\n\
+    +source = https://h.example/x\n\
+    +source = https://203.0.113.9/x\n\
+    +source = https://evil.example/x\n";
+
+/// pacman knows no package, the AUR says the package is old, and GitHub
+/// publishes `published` for `tool.deb`.
 struct FakeOutside {
     bash: SystemRunner,
     published: &'static str,
@@ -34,7 +41,7 @@ impl Runner for FakeOutside {
         match call.program {
             "bash" => self.bash.run(call),
             "pacman" => says(0, String::new()),
-            "git" => says(0, String::new()),
+            "git" => says(0, HISTORY.into()),
             "curl" if call.args.iter().any(|a| a == "type=info") => {
                 says(0, rpc_reply("tool-bin", "tool-bin", Some("m"), 1))
             }
