@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::commands;
 use super::finding::Found;
+use super::links::Links;
 use super::place;
 use super::script::{Scripts, When};
 use crate::archive::{self, Contents, Entry, Kind};
@@ -48,6 +49,19 @@ impl Referenced {
             installing: named(installs, scripts, commands::paths),
             linked,
         }
+    }
+
+    /// With the files each name leads to inside the package, as the shell
+    /// follows links.
+    pub fn through(mut self, links: &Links<'_>) -> Self {
+        for named in [&mut self.installing, &mut self.linked, &mut self.sourced] {
+            let behind: Vec<String> = named
+                .iter()
+                .filter_map(|path| links.resolve(path))
+                .collect();
+            named.extend(behind);
+        }
+        self
     }
 
     fn all(&self) -> BTreeSet<String> {

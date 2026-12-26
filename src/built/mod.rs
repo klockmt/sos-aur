@@ -85,7 +85,8 @@ impl BuiltArchives {
         let privilege = Privilege { installed };
         let again = self.behind_links(path, contents, found);
         let entries = again.as_ref().unwrap_or(&contents.entries);
-        let followed = Links::new(entries).follow();
+        let links = Links::new(entries);
+        let followed = links.follow();
         let run = files::judge(entries, &followed, &privilege, found);
         let mut scripts = Scripts::new(&self.traur, installed);
         let installs = entries.iter().filter(|e| e.path == ".INSTALL");
@@ -97,7 +98,7 @@ impl BuiltArchives {
             let when = if hook { When::Installing } else { When::Later };
             scripts.file(entry, when, found);
         }
-        let referenced = Referenced::of(installs, &run.scripts, run.referenced);
+        let referenced = Referenced::of(installs, &run.scripts, run.referenced).through(&links);
         let runner = self.runner.as_ref();
         referenced::scan(&referenced, path, contents, runner, &mut scripts, found);
     }

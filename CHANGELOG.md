@@ -77,6 +77,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A link in a built archive is judged as what it leads to wherever something
   is read: a directory that is a symlink, or a hard link in a place that runs,
   hides nothing any more. One that leads out of the package is suspicious.
+- A script that an install script or hook names through a symlink in the
+  package is read, as the shell would follow it.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

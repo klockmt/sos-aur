@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::archive::fixture::{Member, tar};
 use crate::built::fixture::{FakeInstalled, file, link};
+use crate::built::links::Links;
 use crate::private_dir::PrivateDir;
 use crate::runner::Output;
 use crate::test_fakes::FakeRunner;
@@ -75,6 +76,25 @@ fn scanned_sourcing(
         &mut found,
     );
     runner.calls().iter().map(|call| call.program).collect()
+}
+
+#[test]
+fn a_name_that_goes_through_a_link_names_the_file_behind_it() {
+    let entries = [
+        file(".INSTALL", "sh /usr/share/x/run\nsh /usr/share/x/dir/b\n"),
+        link("usr/share/x/run", Kind::Symlink, "real"),
+        file("usr/share/x/real", "x"),
+        link("usr/share/x/dir", Kind::Symlink, "/usr/share/y"),
+        file("usr/share/y/b", "x"),
+    ];
+    let install = [&entries[0]].into_iter();
+    let linked = BTreeSet::from(["usr/share/x/run".to_string()]);
+    let referenced = Referenced::of(install, &[], linked).through(&Links::new(&entries));
+    for named in ["usr/share/x/real", "usr/share/y/b"] {
+        assert!(referenced.installing.contains(named), "{named}");
+        assert!(referenced.sourced.contains(named), "{named}");
+    }
+    assert!(referenced.linked.contains("usr/share/x/real"));
 }
 
 #[test]
