@@ -139,10 +139,8 @@ fn undeclared(name: &str, declared: &Declared<'_>, found: &mut Found) {
 /// `foo` and `foo-git` may both stand for `foo`; others are asked about.
 fn claims(info: &PkgInfo, name: &str, installed: &dyn Installed, found: &mut Found) {
     let mut claimed = Vec::new();
-    for (key, value) in &info.claims {
-        if !takes_place(name, value) {
-            continue;
-        }
+    let system = info.claims.iter().filter(|(_, v)| takes_place(name, v));
+    for (key, value) in system {
         if key == "conflict" && absent(value, installed) {
             let what = "conflicts with a version of a system package that is not installed";
             found.notice("claims-system-package", what, value);

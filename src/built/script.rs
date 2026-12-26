@@ -110,15 +110,7 @@ impl<'a> Scripts<'a> {
         found: &mut Found,
     ) {
         if self.scans >= MAX_SCANS || file.text.len() > MAX_SCRIPT {
-            let what = "has more script than is read, from";
-            let evidence = content(entry);
-            return found.add(
-                Level::Suspicious,
-                "unread-limit",
-                what,
-                &entry.path,
-                &evidence,
-            );
+            return over_limit(entry, found);
         }
         self.scans += 1;
         match self.traur.text_findings(&file, &short(&entry.path)) {
@@ -131,6 +123,18 @@ impl<'a> Scripts<'a> {
             Err(why) => found.push(failed(entry, &found.package, why)),
         }
     }
+}
+
+fn over_limit(entry: &Entry, found: &mut Found) {
+    let what = "has more script than is read, from";
+    let evidence = content(entry);
+    found.add(
+        Level::Suspicious,
+        "unread-limit",
+        what,
+        &entry.path,
+        &evidence,
+    );
 }
 
 /// A script that is too large or holds a NUL would otherwise pass unread. A

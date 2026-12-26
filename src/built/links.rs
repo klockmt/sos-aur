@@ -104,26 +104,19 @@ impl<'a> Links<'a> {
     }
 
     fn take(&self, next: Pending<'a>, followed: &mut Followed, queue: &mut Vec<Pending<'a>>) {
-        let Pending {
-            seen, real, link, ..
-        } = next;
         // A link that enables a unit means its name, not what it leads to.
-        if !watched(&seen) || link.link == "/dev/null" || units::enables(&seen) {
+        let seen = &next.seen;
+        if !watched(seen) || next.link.link == "/dev/null" || units::enables(seen) {
             return;
         }
-        let to = self.resolve(&real);
-        match to.as_deref().and_then(|to| self.found(to)) {
-            Some(Target::File(file)) => followed.copy(seen, to.unwrap_or_default(), file),
-            Some(Target::Directory) => {
-                let to = to.unwrap_or_default();
-                self.expand(&seen, &to, next.depth, followed, queue);
-            }
-            None if to.as_deref() == Some("dev/null") => (),
-            None => {
-                if asks_when_leaving(&seen, to.as_deref()) {
-                    followed.leaving.insert(seen, link.link.clone());
-                }
-            }
+        let Some(to) = self.resolve(&next.real) else {
+            return followed.leave(next.seen, next.link, None);
+        };
+        match self.found(&to) {
+            Some(Target::File(file)) => followed.copy(next.seen, to, file),
+            Some(Target::Directory) => self.expand(&next, &to, followed, queue),
+            None if to == "dev/null" => (),
+            None => followed.leave(next.seen, next.link, Some(&to)),
         }
     }
 
@@ -141,30 +134,31 @@ impl<'a> Links<'a> {
         from.take_while(move |(path, _)| path.starts_with(&prefix))
     }
 
-    /// The members of the directory `to`, as seen at `seen`.
+    /// The members of the directory `to`, as seen where the link stands.
     fn expand(
         &self,
-        seen: &str,
+        link: &Pending<'a>,
         to: &str,
-        depth: usize,
         followed: &mut Followed,
         queue: &mut Vec<Pending<'a>>,
     ) {
         for (real, member) in self.below(to).take(COPIES + 1) {
-            let at = format!("{seen}{}", &real[to.len()..]);
-            if !watched(&at) || member.kind == Kind::Directory {
+            let seen = format!("{}{}", link.seen, &real[to.len()..]);
+            if !watched(&seen) || member.kind == Kind::Directory {
                 continue;
             }
             if member.kind == Kind::File {
-                followed.copy(at, real.clone(), member);
+                followed.copy(seen, real.clone(), member);
                 continue;
             }
-            followed.copies.push(moved(member, &at, self.resolve(real)));
+            followed
+                .copies
+                .push(moved(member, &seen, self.resolve(real)));
             queue.push(Pending {
-                seen: at,
+                seen,
                 real: real.clone(),
                 link: member,
-                depth: depth + 1,
+                depth: link.depth + 1,
             });
         }
     }
@@ -177,6 +171,12 @@ impl Followed {
         self.copies.push(copy);
         self.replaced.insert(seen);
         self.sources.insert(source);
+    }
+
+    fn leave(&mut self, seen: String, link: &Entry, to: Option<&str>) {
+        if asks_when_leaving(&seen, to) {
+            self.leaving.insert(seen, link.link.clone());
+        }
     }
 }
 

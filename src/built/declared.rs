@@ -12,6 +12,15 @@ struct Field {
     plain: bool,
 }
 
+impl Field {
+    fn empty() -> Self {
+        Self {
+            text: String::new(),
+            plain: true,
+        }
+    }
+}
+
 /// Blanks separate, and quotes may stand anywhere in a field.
 fn split(line: &str) -> Vec<Field> {
     let mut fields = Vec::new();
@@ -26,10 +35,7 @@ fn split(line: &str) -> Vec<Field> {
             fields.extend(current.take());
             continue;
         }
-        let field = current.get_or_insert_with(|| Field {
-            text: String::new(),
-            plain: true,
-        });
+        let field = current.get_or_insert_with(Field::empty);
         if quote.is_none() && matches!(character, '"' | '\'') {
             quote = Some(character);
             continue;
@@ -85,21 +91,25 @@ fn expanded(path: &str) -> Option<String> {
             expanded.push(character);
             continue;
         }
-        expanded.push_str(match characters.next()? {
-            '%' => "%",
-            'h' => "/root",
-            'S' => "/var/lib",
-            'C' => "/var/cache",
-            'L' => "/var/log",
-            't' => "/run",
-            'T' => "/tmp",
-            'V' => "/var/tmp",
-            'u' | 'g' => "root",
-            'm' | 'b' | 'H' | 'l' | 'v' | 'a' => "x",
-            _ => return None,
-        });
+        expanded.push_str(specifier(characters.next()?)?);
     }
     Some(expanded)
+}
+
+fn specifier(letter: char) -> Option<&'static str> {
+    Some(match letter {
+        '%' => "%",
+        'h' => "/root",
+        'S' => "/var/lib",
+        'C' => "/var/cache",
+        'L' => "/var/log",
+        't' => "/run",
+        'T' => "/tmp",
+        'V' => "/var/tmp",
+        'u' | 'g' => "root",
+        'm' | 'b' | 'H' | 'l' | 'v' | 'a' => "x",
+        _ => return None,
+    })
 }
 
 /// What the packages' files are judged by, and what identifies users and hosts
@@ -141,7 +151,6 @@ fn harms(kind: char, mode: Option<u32>, user: &str) -> bool {
 
 /// A second root account, or an account added to a group that amounts to root.
 pub fn sysusers(line: &str) -> bool {
-    const PRIVILEGED: [&str; 7] = ["root", "wheel", "sudo", "docker", "disk", "kmem", "shadow"];
     let fields = split(line);
     let [kind, name, id, ..] = &fields[..] else {
         return false;
@@ -153,17 +162,23 @@ pub fn sysusers(line: &str) -> bool {
     if !decoded(name) || !decoded(id) {
         return true;
     }
-    let (name, id) = (name.text.as_str(), id.text.as_str());
     match kind.text.as_str() {
-        "m" => PRIVILEGED.contains(&id),
+        "m" => privileged(&id.text),
         "g" => false,
-        _ => {
-            let (uid, group) = id.split_once(':').unwrap_or((id, ""));
-            // A path takes the ids of that file's owner.
-            let root = id.starts_with('/') || uid == "0" || group == "0";
-            name != "root" && (root || PRIVILEGED.contains(&group))
-        }
+        _ => name.text != "root" && root_account(&id.text),
     }
+}
+
+fn privileged(group: &str) -> bool {
+    const PRIVILEGED: [&str; 7] = ["root", "wheel", "sudo", "docker", "disk", "kmem", "shadow"];
+    PRIVILEGED.contains(&group)
+}
+
+/// Whether a user with this id field has root's id or a group that amounts to
+/// it. A path takes the ids of that file's owner.
+fn root_account(id: &str) -> bool {
+    let (uid, group) = id.split_once(':').unwrap_or((id, ""));
+    id.starts_with('/') || uid == "0" || group == "0" || privileged(group)
 }
 
 #[cfg(test)]

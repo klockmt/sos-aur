@@ -30,12 +30,7 @@ pub fn judge<'a>(
     privilege: &Privilege<'_>,
     found: &mut Found,
 ) -> Run<'a> {
-    let resolved: Vec<(String, &Entry)> = entries
-        .iter()
-        .chain(&followed.copies)
-        .map(|entry| (place::resolved(&entry.path), entry))
-        .filter(|(path, entry)| !(is_link(entry) && followed.replaced.contains(path)))
-        .collect();
+    let resolved = seen(entries, followed);
     privileges(entries, privilege, found);
     not_followed(followed, found);
     let own = units::shipped(resolved.iter().map(|(path, _)| path.as_str()));
@@ -53,6 +48,15 @@ pub fn judge<'a>(
     modules(&resolved, found);
     dkms(&resolved, found);
     run
+}
+
+/// Every member and copy under the path programs see it at, without the links
+/// that copies stand for.
+fn seen<'a>(entries: &'a [Entry], followed: &'a Followed) -> Vec<(String, &'a Entry)> {
+    let all = entries.iter().chain(&followed.copies);
+    all.map(|entry| (place::resolved(&entry.path), entry))
+        .filter(|(path, entry)| !(is_link(entry) && followed.replaced.contains(path)))
+        .collect()
 }
 
 /// A hard link gives its rights to the file it names.
