@@ -14,7 +14,7 @@ finished features.
 | Command takeover | `sos-aur enable` puts a `paru` shim in `~/.local/bin`; `disable` removes it. `/usr/bin/paru` is never modified. |
 | Interception | The shim runs the real paru with `--makepkg <our gate>`. `paru.conf` is never modified. |
 | Recipe analysis | Delegated to `traur` (`traur scan --json`), a required dependency. We do not reimplement its rules. |
-| Central rule | Never execute or source a PKGBUILD or `.install` in order to analyze it. Read it as text. |
+| Central rule | Never execute or source a PKGBUILD or `.install` in order to analyze it. Read it as text. bash may parse a PKGBUILD without executing it (`--pretty-print`, startup variables removed). |
 
 ## Verdicts
 
@@ -108,9 +108,17 @@ Otherwise that code could read the user's files and get past the archive checks.
   an OpenPGP key. Never silently clean.
 - Maintainer changed since the last approved install: suspicious.
 - Updated less than 24 hours ago: notice only.
-- Prebuilt binaries: official origin and matching published hash: notice.
-  Official origin, no published hash: notice. Origin not official or not
-  confirmable: suspicious. Hash differs from the published one: dangerous.
+- Prebuilt binaries. The recipe's author writes `url=`, the sources and the
+  hashes, so "official" cannot be proved and is never said. An origin that is
+  unchanged, or consistent with `url=` or an Arch package: notice naming what
+  that rests on. Equal or absent published hash: notice saying which. New or
+  contradicting origin, one where anyone can upload, or a failed check:
+  suspicious. Different hash: dangerous.
+- What is downloaded is read from the PKGBUILD, not from `.SRCINFO`. The reader
+  takes only what it knows to be harmless; anything else makes the recipe
+  unreadable, which is suspicious.
+- Only `api.github.com` is contacted about a recipe before it is accepted, never
+  a host the recipe chose.
 
 **Built archive**
 - Dangerous: `.INSTALL` that downloads and runs something or calls
@@ -163,6 +171,12 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 
 - Malicious code inside the upstream program, or an official binary already
   compromised, is not detected.
+- A prebuilt program gives only a notice when it comes from a fake package that has
+  been in the AUR for 30 days, from a taken-over package whose commit is
+  backdated and whose `url=` moved too (on a first install), from a compromised
+  upstream release, or from another file of the same repository or host.
+- Downloads made inside `prepare()`, `build()` or `package()` are not judged by
+  origin, nor are prebuilt files with neutral names in a recipe with a `build()`.
 - Malicious build code can still use the internet and the local network, reach
   containers and virtual machines of this machine by their own addresses, read the
   installed-package list, `makepkg.conf` and the installed toolchains, use up CPU,
