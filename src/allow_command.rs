@@ -37,6 +37,7 @@ fn allowed_lines(name: &str, block: Approval) -> Vec<String> {
             "These findings pass for recipe {} only; a changed recipe blocks again.",
             printable(&digest)
         ),
+        format!("traur's own pacman hook may still stop it: `traur allow {name}` answers that."),
     ]
 }
 

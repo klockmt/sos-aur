@@ -32,6 +32,7 @@ fn allows_what_was_shown_once_and_says_what_it_was() {
     assert!(lines.contains("bad"), "{lines}");
     assert!(lines.contains("detail of bad"), "{lines}");
     assert!(lines.contains("recipe 0123456789ab only"), "{lines}");
+    assert!(lines.contains("`traur allow pkg`"), "{lines}");
     let record = records.stored("pkg").expect("record");
     let allowed = record.allowed.expect("allowed");
     assert_eq!(allowed.digest, "0123456789abcdef");

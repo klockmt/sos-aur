@@ -11,7 +11,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Questions on the terminal, default no. Control and direction characters from a
   package are escaped before printing.
 - `sos-aur allow <package>` shows what the last block found and lets exactly
-  that through for the exact same recipe.
+  that through for the exact same recipe. It says that traur's pacman hook may
+  need `traur allow` too.
 - The recipe files traur does not read are scanned too, under generated names.
   Only in a shell file does such a finding stay dangerous, and one the first
   scan already matched on the same line is dropped.
