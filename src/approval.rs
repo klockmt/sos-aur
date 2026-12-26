@@ -1,7 +1,9 @@
 //! What gate decisions leave in the store, and what that lets through. Every
-//! acceptance holds for one recipe digest and names each finding by id,
-//! message and detail.
+//! acceptance names each finding by id, message and detail. A yes holds while
+//! the recipe changes only its version and checksums; `allow` holds for the
+//! exact recipe.
 
+use crate::digest::Digests;
 use crate::record::{Approval, Record};
 use crate::store::Records;
 use crate::verdict::{Finding, Report, Severity};
@@ -10,7 +12,7 @@ use crate::verdict::{Finding, Report, Severity};
 pub struct Memory<'a> {
     pub records: &'a dyn Records,
     pub base: &'a str,
-    pub digest: &'a str,
+    pub digests: &'a Digests,
 }
 
 impl Memory<'_> {
@@ -27,25 +29,43 @@ impl Memory<'_> {
     }
 
     fn covers(&self, record: &Record, finding: &Finding) -> bool {
-        let holds = |approval: &Option<Approval>| {
+        let holds = |approval: &Option<Approval>, digest: &str| {
             approval.as_ref().is_some_and(|approval| {
-                approval.digest == self.digest
+                approval.digest == digest
                     && approval.findings.iter().any(|past| same(past, finding))
             })
         };
+        let answered = if finding.exact_only {
+            holds(&record.answered_exact, &self.digests.exact)
+        } else {
+            holds(&record.answered, &self.digests.answer)
+        };
         // A yes to a question never covers something dangerous.
-        let answered = finding.severity == Severity::Suspicious && holds(&record.answered);
-        finding.rememberable && (answered || holds(&record.allowed))
+        let answered = finding.severity == Severity::Suspicious && answered;
+        finding.rememberable && (answered || holds(&record.allowed, &self.digests.exact))
     }
 
     /// Keeps a yes. Dangerous findings are never accepted from an answer.
     pub fn answered(&self, report: &Report) -> Result<(), String> {
         let mut record = self.records.load(self.base).unwrap_or_default();
-        let accepted = report
-            .findings
-            .iter()
-            .filter(|finding| finding.rememberable && finding.severity == Severity::Suspicious);
-        record.answered = Some(merge(record.answered.take(), self.digest, accepted));
+        let accepted = |exact_only| {
+            report.findings.iter().filter(move |finding| {
+                finding.rememberable
+                    && finding.severity == Severity::Suspicious
+                    && finding.exact_only == exact_only
+            })
+        };
+        let digests = self.digests;
+        record.answered = Some(merge(
+            record.answered.take(),
+            &digests.answer,
+            accepted(false),
+        ));
+        record.answered_exact = Some(merge(
+            record.answered_exact.take(),
+            &digests.exact,
+            accepted(true),
+        ));
         self.records.save(self.base, &record)
     }
 
@@ -53,7 +73,7 @@ impl Memory<'_> {
     pub fn blocked(&self, report: &Report) -> Result<(), String> {
         let mut record = self.records.load(self.base).unwrap_or_default();
         record.blocked = Some(Approval {
-            digest: self.digest.into(),
+            digest: self.digests.exact.clone(),
             findings: report.findings.clone(),
         });
         self.records.save(self.base, &record)

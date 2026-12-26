@@ -8,6 +8,8 @@ aur.py add-source NAME
 aur.py scriptlet NAME LINE
 aur.py add-file NAME PATH      (content on stdin)
 aur.py add-link NAME PATH TARGET
+aur.py edit NAME OLD NEW       (in the PKGBUILD)
+aur.py bump NAME VERSION       (pkgver, and pkgrel becomes 2)
 aur.py serve
 """
 
@@ -122,6 +124,26 @@ def scriptlet(name, line):
     git(bare, "update-server-info")
 
 
+def edit(name, old, new):
+    """Replaces text that occurs once in a published PKGBUILD."""
+    recipe = ROOT / "work" / name / "PKGBUILD"
+    text = recipe.read_text()
+    assert text.count(old) == 1, (name, old)
+    recipe.write_text(text.replace(old, new))
+    push_path(name, "PKGBUILD")
+
+
+def bump(name, version):
+    """A new version that changes nothing else; pkgrel goes from 1 to 2."""
+    srcinfo_file = ROOT / "work" / name / ".SRCINFO"
+    text = srcinfo_file.read_text().replace("pkgrel = 1\n", "pkgrel = 2\n")
+    old = text.split("pkgver = ")[1].split("\n")[0]
+    srcinfo_file.write_text(text.replace(f"pkgver = {old}\n", f"pkgver = {version}\n"))
+    git(ROOT / "work" / name, "add", ".SRCINFO")
+    edit(name, f"pkgver={old}\npkgrel=1\n", f"pkgver={version}\npkgrel=2\n")
+    set_field(name, "Version", json.dumps(f"{version}-2"))
+
+
 def add_file(name, path):
     """Commits one more file to a published recipe."""
     work = ROOT / "work" / name
@@ -225,6 +247,10 @@ if __name__ == "__main__":
         add_source(*args)
     elif command == "scriptlet":
         scriptlet(*args)
+    elif command == "edit":
+        edit(*args)
+    elif command == "bump":
+        bump(*args)
     elif command == "add-file":
         add_file(*args)
     elif command == "add-link":

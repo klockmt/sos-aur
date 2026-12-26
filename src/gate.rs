@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::approval::{self, Memory};
 use crate::checks::{Checks, Recipe};
-use crate::digest::recipe_digest;
+use crate::digest::recipe_digests;
 use crate::judge::{Admitted, judge};
 use crate::listing;
 use crate::makepkg::Makepkg;
@@ -72,7 +72,7 @@ impl Gate<'_> {
         if let Some(decision) = self.session.decision(package.dir)? {
             return Ok(decision == Decision::Approved);
         }
-        self.take_digest(package)?;
+        self.take_digests(package)?;
         let report = self.checks.recipe_report(&Recipe {
             clone_dir: package.dir,
             package_base: package.base,
@@ -84,9 +84,9 @@ impl Gate<'_> {
     }
 
     /// Before any recipe code runs, and before makepkg rewrites pkgver.
-    fn take_digest(&mut self, package: &Package<'_>) -> io::Result<()> {
-        match recipe_digest(package.dir, self.runner) {
-            Ok(digest) => self.session.record_digest(package.dir, &digest),
+    fn take_digests(&mut self, package: &Package<'_>) -> io::Result<()> {
+        match recipe_digests(package.dir, self.runner) {
+            Ok(digests) => self.session.record_digests(package.dir, &digests),
             Err(why) => {
                 let (name, why) = (printable(package.base), printable(&why));
                 self.terminal.tell(&format!(
@@ -99,11 +99,11 @@ impl Gate<'_> {
 
     /// Judges what was not accepted before, and keeps what the outcome says to.
     fn settle(&mut self, package: &Package<'_>, report: Report) -> io::Result<bool> {
-        let digest = self.session.digest(package.dir)?;
-        let memory = digest.as_deref().map(|digest| Memory {
+        let digests = self.session.digests(package.dir)?;
+        let memory = digests.as_ref().map(|digests| Memory {
             records: self.records,
             base: package.base,
-            digest,
+            digests,
         });
         let report = self.without_accepted(memory.as_ref(), report);
         let no_confirm = self.session.no_confirm();

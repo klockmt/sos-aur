@@ -86,6 +86,8 @@ fn compare(declared: Option<&str>, cloned: &str) -> Report {
         message: format!(".SRCINFO does not name the package base {cloned}"),
         detail: declared.map(|name| format!("it declares {name}")),
         rememberable: true,
+        // The answer digest leaves .SRCINFO out.
+        exact_only: true,
     };
     Report {
         findings: vec![finding],

@@ -25,6 +25,9 @@ pub struct Finding {
     pub detail: Option<String>,
     /// False when the finding says a check could not look.
     pub rememberable: bool,
+    /// An answer to it holds only for the exact recipe: it is about `.SRCINFO`,
+    /// which the answer digest leaves out.
+    pub exact_only: bool,
 }
 
 /// Something the user should read that never asks a question.
@@ -77,6 +80,7 @@ mod tests {
             message: "m".into(),
             detail: None,
             rememberable: true,
+            exact_only: false,
         };
         Report {
             findings: vec![finding],

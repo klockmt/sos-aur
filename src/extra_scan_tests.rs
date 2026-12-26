@@ -13,6 +13,7 @@ fn finding(id: &str, severity: Severity, message: &str, detail: &str) -> Finding
         message: message.into(),
         detail: Some(detail.into()),
         rememberable: true,
+        exact_only: false,
     }
 }
 

@@ -11,7 +11,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Questions on the terminal, default no. Control and direction characters from a
   package are escaped before printing.
 - `sos-aur allow <package>` shows what the last block found and lets exactly
-  that through for the same recipe.
+  that through for the exact same recipe.
 - The recipe files traur does not read are scanned too, under generated names.
   Only in a shell file does such a finding stay dangerous, and one the first
   scan already matched on the same line is dropped.
@@ -38,8 +38,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The AUR RPC is asked through `curl`, at the URL paru uses, over HTTPS only
   (plain HTTP to this machine). A changed or missing maintainer and a package
   it does not know are suspicious; an update under 24 hours old is a note.
-- A yes is remembered for that recipe digest and those findings; a changed
-  recipe or finding asks again. A failed check is never remembered. A dangerous
+- A yes is remembered for those findings while the recipe changes only its
+  `pkgver`, `pkgrel`, checksums and `.SRCINFO`; any other change or finding asks
+  again. A failed check is never remembered. A dangerous
   block records what was shown.
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.

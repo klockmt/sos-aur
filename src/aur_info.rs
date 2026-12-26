@@ -112,6 +112,7 @@ fn flagged(id: &str, message: String, detail: Option<String>) -> Report {
         message,
         detail,
         rememberable: true,
+        exact_only: false,
     };
     Report {
         findings: vec![finding],

@@ -261,8 +261,9 @@ fn a_dangerous_block_is_recorded_at_either_stage() {
         assert!(told.contains("sos-aur allow pkg"), "{told}");
     }
     // The digest is the one from before makepkg touched the recipe.
-    let now = recipe_digest(&archive.home.path().join("pkg"), &FakeRunner::default());
-    assert_ne!(Ok(blocked(&archive).expect("recorded").digest), now);
+    let now = recipe_digests(&archive.home.path().join("pkg"), &FakeRunner::default());
+    let now = now.expect("digests").exact;
+    assert_ne!(blocked(&archive).expect("recorded").digest, now);
 }
 
 #[test]

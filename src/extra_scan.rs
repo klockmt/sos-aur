@@ -100,7 +100,9 @@ fn place(sorted: &mut Sorted, path: &Path, shipped: bool, content: Content) {
         Content::Unreadable {
             why,
             covered_by_digest,
-        } => sorted.findings.push(unread(&name, &why, covered_by_digest)),
+        } => sorted
+            .findings
+            .push(mark(unread(&name, &why, covered_by_digest), path)),
     }
 }
 
@@ -128,7 +130,15 @@ fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     let findings = scan(&dir)?.report.findings.into_iter();
     Ok(findings
         .map(|found| restore(cap(found, file.shell), &names, &file.path))
+        .map(|found| mark(found, &file.path))
         .collect())
+}
+
+/// The answer digest leaves `.SRCINFO` out, so what is found in it must not be
+/// covered by that digest.
+fn mark(mut finding: Finding, path: &Path) -> Finding {
+    finding.exact_only = path == Path::new(".SRCINFO");
+    finding
 }
 
 fn cap(mut finding: Finding, shell: bool) -> Finding {
@@ -203,6 +213,7 @@ fn unread(name: &str, why: &str, rememberable: bool) -> Finding {
         message: format!("no scan can read {name}: {why}"),
         detail: None,
         rememberable,
+        exact_only: false,
     }
 }
 
@@ -216,6 +227,7 @@ fn over_limit(first: &Path) -> Finding {
         ),
         detail: None,
         rememberable: true,
+        exact_only: false,
     }
 }
 

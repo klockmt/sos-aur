@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::approval::Memory;
-use crate::test_fakes::{FakeRecords, FakeRunner, report, rpc_reply};
+use crate::test_fakes::{FakeRecords, FakeRunner, digests, report, rpc_reply};
 use crate::verdict::Severity;
 
 fn blocked(base: &str) -> FakeRecords {
@@ -10,7 +10,7 @@ fn blocked(base: &str) -> FakeRecords {
     let memory = Memory {
         records: &records,
         base,
-        digest: "0123456789abcdef",
+        digests: digests("0123456789abcdef"),
     };
     let mut found = report(Severity::Dangerous, "bad");
     let mut failed = report(Severity::Suspicious, "failed").findings.remove(0);

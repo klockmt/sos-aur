@@ -78,6 +78,7 @@ fn failed(name: &str, error: &CheckError) -> Report {
         detail: Some(error.0.clone()),
         // Saying yes to a missing answer must not silence the next one.
         rememberable: false,
+        exact_only: false,
     };
     Report {
         findings: vec![finding],
@@ -137,6 +138,7 @@ mod tests {
                 message: "m".into(),
                 detail: None,
                 rememberable: true,
+                exact_only: false,
             }],
             ..Report::default()
         };

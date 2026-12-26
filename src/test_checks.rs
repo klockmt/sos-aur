@@ -87,6 +87,7 @@ fn finding(severity: Severity, message: String) -> Finding {
         message,
         detail: None,
         rememberable: true,
+        exact_only: false,
     }
 }
 

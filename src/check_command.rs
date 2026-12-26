@@ -11,7 +11,7 @@ use crate::approval::Memory;
 use crate::aur_urls::{Transport, join, transport};
 use crate::builtin::Outside;
 use crate::checks::{Checks, Recipe};
-use crate::digest::recipe_digest;
+use crate::digest::{Digests, recipe_digests};
 use crate::git;
 use crate::judge::describe;
 use crate::package_name;
@@ -59,12 +59,12 @@ fn examine(
         .map_err(|error| format!("no temporary directory: {error}"))?;
     let clone_dir = dir.path().join(base);
     clone(outside, git_url, base, &clone_dir)?;
-    let digest = recipe_digest(&clone_dir, outside.runner.as_ref());
+    let digests = recipe_digests(&clone_dir, outside.runner.as_ref());
     let report = checks.recipe_report(&Recipe {
         clone_dir: &clone_dir,
         package_base: base,
     });
-    Ok(conclude(base, &report, digest, outside))
+    Ok(conclude(base, &report, digests, outside))
 }
 
 /// A split package is cloned under its base, which the RPC knows.
@@ -100,7 +100,7 @@ fn clone(outside: &Outside, git_url: &str, base: &str, into: &Path) -> Result<()
 fn conclude(
     base: &str,
     report: &Report,
-    digest: Result<String, String>,
+    digests: Result<Digests, String>,
     outside: &Outside,
 ) -> Checked {
     let name = printable(base);
@@ -112,7 +112,7 @@ fn conclude(
         .collect();
     lines.push(finding_lines(&name, report));
     if verdict == Verdict::Dangerous {
-        lines.push(record_block(base, report, digest, outside));
+        lines.push(record_block(base, report, digests, outside));
     }
     Checked { verdict, lines }
 }
@@ -127,12 +127,17 @@ fn finding_lines(name: &str, report: &Report) -> String {
     }
 }
 
-fn save_block(base: &str, digest: &str, report: &Report, outside: &Outside) -> Result<(), String> {
+fn save_block(
+    base: &str,
+    digests: &Digests,
+    report: &Report,
+    outside: &Outside,
+) -> Result<(), String> {
     let records = outside.records.as_ref();
     Memory {
         records,
         base,
-        digest,
+        digests,
     }
     .blocked(report)
 }
@@ -141,10 +146,10 @@ fn save_block(base: &str, digest: &str, report: &Report, outside: &Outside) -> R
 fn record_block(
     base: &str,
     report: &Report,
-    digest: Result<String, String>,
+    digests: Result<Digests, String>,
     outside: &Outside,
 ) -> String {
-    let saved = digest.and_then(|digest| save_block(base, &digest, report, outside));
+    let saved = digests.and_then(|digests| save_block(base, &digests, report, outside));
     let name = printable(base);
     match saved {
         Ok(()) => format!(

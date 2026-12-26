@@ -98,6 +98,7 @@ fn finding(signal: &Value, severity: Severity) -> Result<Finding, String> {
         message: format!("traur: {}", text(signal, "description")?),
         detail: signal["matched_line"].as_str().map(str::to_string),
         rememberable: true,
+        exact_only: false,
     })
 }
 
@@ -108,6 +109,7 @@ fn summary(tier: &str, severity: Severity) -> Finding {
         message: format!("traur rates the recipe {tier}"),
         detail: None,
         rememberable: true,
+        exact_only: false,
     }
 }
 

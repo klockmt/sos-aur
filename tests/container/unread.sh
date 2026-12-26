@@ -193,3 +193,45 @@ real_undecodable_script() {
     without_terminal -S --noconfirm latin
     expect_stopped latin 'latin is dangerous:'
 }
+
+# A yes survives an update of the version and checksums, and nothing else. Every
+# package gets a data file with text in it that rates as suspicious, and one
+# update of its own.
+real_answer_across_updates() {
+    use_shim "$tested"
+    use_real_traur
+    # Its pacman hook would ask too, offline, and eat a queued answer. The hook
+    # has its own scenario.
+    sudo rm /usr/share/libalpm/hooks/traur.hook
+    local sum name prompts=() names=(calm edited runs other skips pay)
+    sum=$(printf 'a%.0s' {1..64})
+    for name in "${names[@]}"; do
+        publish "memo-$name" 1
+        python "$here/aur.py" edit "memo-$name" $'pkgrel=1\n' \
+            $'pkgrel=1\nsource_aarch64=(x)\nsha256sums_aarch64=(\''"$sum"$'\')\n'
+        payload "memo-$name" | add_file "memo-$name" notes.txt
+        prompts+=("proceed with memo-$name? [y/N]=y")
+    done
+    on_terminal "${prompts[@]}" -- -S "${names[@]/#/memo-}"
+    expect_status 0
+    for name in "${names[@]}"; do
+        expect_version "memo-$name" 1-1
+        python "$here/aur.py" bump "memo-$name" 2
+    done
+    python "$here/aur.py" edit memo-calm "$sum" "${sum//a/b}"
+    { payload memo-edited; echo; } | add_file memo-edited notes.txt
+    add_line memo-runs 'build() { bash "$startdir/notes.txt"; }'
+    echo hello | add_file memo-other README
+    python "$here/aur.py" edit memo-skips "'$sum'" "'SKIP'"
+    add_line memo-pay 'build() { sudo true; }'
+    without_terminal -Syu --noconfirm
+    expect_version memo-calm 2-2
+    expect_output 'memo-calm: 3 finding(s) accepted before for this recipe'
+    for name in edited runs other skips pay; do
+        expect_version "memo-$name" 1-1
+        expect_output "memo-$name: suspicious:"
+        expect_no_marker "memo-$name.ran"
+    done
+    # What the PKGBUILD itself now does is named, beside the accepted file.
+    expect_output '[SA-SUDO-IN-BUILD]'
+}

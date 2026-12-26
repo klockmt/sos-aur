@@ -1,6 +1,10 @@
-//! One SHA-256 over the recipe: every file's path, kind, executable bit and
-//! content. An approval holds for exactly this value, so it is taken before the
-//! first makepkg call, which may rewrite the PKGBUILD.
+//! SHA-256 over the recipe: every file's path, kind, executable bit and
+//! content. Both values are taken before the first makepkg call, which may
+//! rewrite the PKGBUILD.
+//!
+//! `exact` covers every byte and is what `allow` holds for. `answer` is what a
+//! yes holds for: the same without `.SRCINFO`, which is generated, and with the
+//! version and checksums in the PKGBUILD blanked.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -12,21 +16,57 @@ use sha2::{Digest, Sha256};
 
 use crate::recipe_files;
 use crate::runner::Runner;
+use crate::version_blank;
 
-pub fn recipe_digest(dir: &Path, runner: &dyn Runner) -> Result<String, String> {
-    let mut all = Sha256::new();
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Digests {
+    pub exact: String,
+    pub answer: String,
+}
+
+pub fn recipe_digests(dir: &Path, runner: &dyn Runner) -> Result<Digests, String> {
+    let (mut exact, mut answer) = (Sha256::new(), Sha256::new());
     for relative in recipe_files::list(dir, runner)?.all() {
         let path = dir.join(&relative);
-        let (kind, content) =
-            entry(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let failed = |error: io::Error| format!("{}: {error}", path.display());
+        let (kind, content) = entry(&path).map_err(failed)?;
         let name = relative.as_os_str().as_bytes();
-        // Lengths and fixed sizes keep two different trees from hashing alike.
-        all.update((name.len() as u64).to_be_bytes());
-        all.update(name);
-        all.update([kind]);
-        all.update(content);
+        add(&mut exact, name, kind, &content);
+        if relative != Path::new(".SRCINFO") {
+            let (kind, content) = answered(&path, &relative, kind, content).map_err(failed)?;
+            add(&mut answer, name, kind, &content);
+        }
     }
-    Ok(hex(&all.finalize()))
+    Ok(Digests {
+        exact: hex(&exact.finalize()),
+        answer: hex(&answer.finalize()),
+    })
+}
+
+/// What the answer digest takes for one file: for the PKGBUILD, its text
+/// without version and checksums, under its kind in upper case so that no file
+/// kept whole can hash like it.
+fn answered(
+    path: &Path,
+    relative: &Path,
+    kind: u8,
+    content: [u8; 32],
+) -> io::Result<(u8, [u8; 32])> {
+    if relative != Path::new("PKGBUILD") || !matches!(kind, b'f' | b'x') {
+        return Ok((kind, content));
+    }
+    Ok(match version_blank::blank(&fs::read(path)?) {
+        Some(text) => (kind.to_ascii_uppercase(), Sha256::digest(text).into()),
+        None => (kind, content),
+    })
+}
+
+/// Lengths and fixed sizes keep two different trees from hashing alike.
+fn add(all: &mut Sha256, name: &[u8], kind: u8, content: &[u8; 32]) {
+    all.update((name.len() as u64).to_be_bytes());
+    all.update(name);
+    all.update([kind]);
+    all.update(content);
 }
 
 /// The kind of file and a hash of what it holds. Links are not followed, and a
@@ -73,8 +113,12 @@ mod tests {
     use crate::private_dir::PrivateDir;
     use crate::test_fakes::FakeRunner;
 
+    fn digests(dir: &Path) -> Digests {
+        recipe_digests(dir, &FakeRunner::default()).expect("digest")
+    }
+
     fn digest(dir: &Path) -> String {
-        recipe_digest(dir, &FakeRunner::default()).expect("digest")
+        digests(dir).exact
     }
 
     #[test]
@@ -100,6 +144,25 @@ mod tests {
         fs::remove_file(dir.path().join("link")).expect("remove");
         symlink("/etc/shadow", dir.path().join("link")).expect("link");
         changed("link target");
+    }
+
+    #[test]
+    fn an_answer_survives_a_new_version_but_nothing_else() {
+        let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+        let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).expect("write");
+        write("PKGBUILD", "pkgver=1\n");
+        write(".SRCINFO", "pkgver = 1\n");
+        write("data", "x");
+        let old = digests(dir.path());
+        write("PKGBUILD", "pkgver=2\n");
+        write(".SRCINFO", "pkgver = 2\n");
+        let new = digests(dir.path());
+        assert_ne!(old.exact, new.exact);
+        assert_eq!(old.answer, new.answer);
+        for (name, text) in [("PKGBUILD", "pkgver=2\nid\n"), ("data", "y"), ("extra", "")] {
+            write(name, text);
+            assert_ne!(digests(dir.path()).answer, old.answer, "{name}");
+        }
     }
 
     #[test]

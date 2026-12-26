@@ -1,11 +1,11 @@
 use super::*;
-use crate::test_fakes::{FakeRecords, report};
+use crate::test_fakes::{FakeRecords, digests, report};
 
 fn memory<'a>(records: &'a FakeRecords, digest: &'a str) -> Memory<'a> {
     Memory {
         records,
         base: "pkg",
-        digest,
+        digests: digests(digest),
     }
 }
 
@@ -96,4 +96,51 @@ fn admission_records_the_maintainer_and_ends_the_block() {
         };
         assert_eq!(records.stored("pkg"), Some(expected));
     }
+}
+
+/// The version changed: the exact digest is new, the answer digest is not.
+#[test]
+fn a_yes_holds_across_versions_except_what_needs_the_exact_recipe() {
+    let records = FakeRecords::default();
+    let pair = |exact: &str| Digests {
+        exact: exact.into(),
+        answer: "same".into(),
+    };
+    let mut found = report(Severity::Suspicious, "anywhere");
+    let mut generated = report(Severity::Suspicious, "in .SRCINFO")
+        .findings
+        .remove(0);
+    generated.exact_only = true;
+    found.findings.push(generated);
+    let (old, new) = (pair("d1"), pair("d2"));
+    let memory = |digests| Memory {
+        records: &records,
+        base: "pkg",
+        digests,
+    };
+    memory(&old).answered(&found).expect("save");
+    assert_eq!(memory(&old).uncovered(found.clone()).1, 2);
+    let (asked, accepted) = memory(&new).uncovered(found);
+    assert_eq!(accepted, 1);
+    assert_eq!(asked.findings[0].message, "in .SRCINFO");
+}
+
+/// `allow` is not an answer: it holds for the exact recipe.
+#[test]
+fn an_allowance_does_not_survive_a_new_version() {
+    let records = FakeRecords::default();
+    let bad = report(Severity::Dangerous, "bad");
+    let pair = |exact: &str| Digests {
+        exact: exact.into(),
+        answer: "same".into(),
+    };
+    let (old, new) = (pair("d1"), pair("d2"));
+    let memory = |digests| Memory {
+        records: &records,
+        base: "pkg",
+        digests,
+    };
+    memory(&old).blocked(&bad).expect("save");
+    allow(&records, "pkg").expect("allow");
+    assert_eq!(memory(&new).uncovered(bad).1, 0);
 }

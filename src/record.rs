@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use crate::verdict::{Finding, Severity};
 
 /// Bumped when a stored record would be read differently.
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 
-/// Findings accepted for one exact recipe.
+/// Findings accepted for one recipe digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Approval {
     pub digest: String,
@@ -19,8 +19,10 @@ pub struct Approval {
 pub struct Record {
     /// AUR maintainer when the package was last admitted.
     pub maintainer: Option<String>,
-    /// Suspicious findings the user said yes to.
+    /// Suspicious findings the user said yes to, under the answer digest.
     pub answered: Option<Approval>,
+    /// The same for those that need the exact recipe.
+    pub answered_exact: Option<Approval>,
     /// Findings let through by `allow`.
     pub allowed: Option<Approval>,
     /// What was shown the last time the package was blocked.
@@ -32,6 +34,7 @@ pub fn to_json(record: &Record) -> Vec<u8> {
         "version": VERSION,
         "maintainer": record.maintainer,
         "answered": record.answered.as_ref().map(approval_value),
+        "answered_exact": record.answered_exact.as_ref().map(approval_value),
         "allowed": record.allowed.as_ref().map(approval_value),
         "blocked": record.blocked.as_ref().map(approval_value),
     });
@@ -46,6 +49,7 @@ pub fn from_json(bytes: &[u8]) -> Result<Record, String> {
     Ok(Record {
         maintainer: optional(&value["maintainer"], text)?,
         answered: optional(&value["answered"], approval)?,
+        answered_exact: optional(&value["answered_exact"], approval)?,
         allowed: optional(&value["allowed"], approval)?,
         blocked: optional(&value["blocked"], approval)?,
     })
@@ -63,6 +67,7 @@ fn finding_value(finding: &Finding) -> Value {
         "message": finding.message,
         "detail": finding.detail,
         "rememberable": finding.rememberable,
+        "exact_only": finding.exact_only,
     })
 }
 
@@ -98,6 +103,7 @@ fn finding(value: &Value) -> Result<Finding, String> {
         message: text(&value["message"])?,
         detail: optional(&value["detail"], text)?,
         rememberable: flag(&value["rememberable"])?,
+        exact_only: flag(&value["exact_only"])?,
     })
 }
 
@@ -125,6 +131,7 @@ mod tests {
             message: "m \"quoted\"\n".into(),
             detail: Some("d".into()),
             rememberable: true,
+            exact_only: false,
         };
         let approval = Approval {
             digest: "abc".into(),
@@ -133,6 +140,7 @@ mod tests {
         Record {
             maintainer: Some("someone".into()),
             answered: Some(approval.clone()),
+            answered_exact: Some(approval.clone()),
             allowed: None,
             blocked: Some(approval),
         }
@@ -152,7 +160,7 @@ mod tests {
             String::new(),
             "[]".into(),
             good[..good.len() - 2].into(),
-            good.replace("\"version\":1", "\"version\":2"),
+            good.replace("\"version\":2", "\"version\":1"),
             good.replace("\"someone\"", "7"),
             good.replace("\"dangerous\":true", "\"dangerous\":\"yes\""),
             good.replace("\"digest\":\"abc\"", "\"digest\":null"),

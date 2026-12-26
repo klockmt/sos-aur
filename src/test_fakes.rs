@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
 
+use crate::digest::Digests;
 use crate::makepkg::Makepkg;
 use crate::record::Record;
 use crate::runner::{Call, Output, Runner};
@@ -97,6 +98,14 @@ impl Runner for FakeRunner {
 }
 
 /// Records in memory. A broken one fails to load until something is saved.
+/// Digests that are `both` for the exact recipe and for an answer.
+pub fn digests(both: &str) -> &'static Digests {
+    Box::leak(Box::new(Digests {
+        exact: both.into(),
+        answer: both.into(),
+    }))
+}
+
 #[derive(Default)]
 pub struct FakeRecords {
     records: RefCell<BTreeMap<String, Record>>,
@@ -148,6 +157,7 @@ pub fn report(severity: Severity, message: &str) -> Report {
         message: message.into(),
         detail: Some(format!("detail of {message}")),
         rememberable: true,
+        exact_only: false,
     };
     Report {
         findings: vec![finding],

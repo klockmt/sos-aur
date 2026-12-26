@@ -8,6 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::aur_urls::AurUrls;
+use crate::digest::Digests;
 use crate::listing;
 use crate::sanitize::printable;
 
@@ -91,12 +92,18 @@ impl Session {
     }
 
     /// The recipe as it was before the first makepkg call.
-    pub fn record_digest(&self, clone_dir: &Path, digest: &str) -> io::Result<()> {
-        fs::write(self.record("digests", clone_dir)?, digest)
+    pub fn record_digests(&self, clone_dir: &Path, digests: &Digests) -> io::Result<()> {
+        let lines = format!("{}\n{}", digests.exact, digests.answer);
+        fs::write(self.record("digests", clone_dir)?, lines)
     }
 
-    pub fn digest(&self, clone_dir: &Path) -> io::Result<Option<String>> {
-        self.text("digests", clone_dir)
+    pub fn digests(&self, clone_dir: &Path) -> io::Result<Option<Digests>> {
+        let text = self.text("digests", clone_dir)?;
+        let digests = text.as_deref().and_then(|text| text.split_once('\n'));
+        Ok(digests.map(|(exact, answer)| Digests {
+            exact: exact.into(),
+            answer: answer.into(),
+        }))
     }
 
     fn text(&self, kind: &str, clone_dir: &Path) -> io::Result<Option<String>> {
