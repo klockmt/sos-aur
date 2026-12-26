@@ -12,11 +12,11 @@ pub struct Change {
     pub after: Option<Item>,
 }
 
+/// In path order a directory comes before what is read below it.
 pub fn changes(before: &BTreeMap<PathBuf, Item>, after: &BTreeMap<PathBuf, Item>) -> Vec<Change> {
     let paths: BTreeSet<&PathBuf> = before.keys().chain(after.keys()).collect();
     let mut barriers: Vec<PathBuf> = Vec::new();
     let mut changes = Vec::new();
-    // In path order a directory or link comes before what is read below it.
     for path in paths {
         let (old, new) = (before.get(path), after.get(path));
         if old == new || is_plain_dir(old, new) || below(&barriers, path) {

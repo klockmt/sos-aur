@@ -51,24 +51,25 @@ pub fn read(
 
 /// A line that cannot be understood is left out, so what it describes does not
 /// count as shipped.
+/// The entry a line describes; a `/set` line changes the defaults instead.
+fn parse_line(line: &[u8], defaults: &mut Shipped, root: &Path) -> Option<(PathBuf, Shipped)> {
+    let mut words = line.split(|byte| *byte == b' ').filter(|w| !w.is_empty());
+    let first = words.next()?;
+    if first == b"/set" {
+        words.for_each(|word| set(defaults, word));
+        return None;
+    }
+    let name = first.strip_prefix(b"./").and_then(unescaped)?;
+    let mut entry = defaults.clone();
+    words.for_each(|word| set(&mut entry, word));
+    Some((root.join(OsString::from_vec(name)), entry))
+}
+
 fn parse(text: &[u8], root: &Path) -> BTreeMap<PathBuf, Shipped> {
     let mut defaults = Shipped::default();
     let mut entries = BTreeMap::new();
     for line in text.split(|byte| *byte == b'\n') {
-        let mut words = line.split(|byte| *byte == b' ').filter(|w| !w.is_empty());
-        let Some(first) = words.next() else {
-            continue;
-        };
-        if first == b"/set" {
-            words.for_each(|word| set(&mut defaults, word));
-            continue;
-        }
-        let Some(name) = first.strip_prefix(b"./").and_then(unescaped) else {
-            continue;
-        };
-        let mut entry = defaults.clone();
-        words.for_each(|word| set(&mut entry, word));
-        entries.insert(root.join(OsString::from_vec(name)), entry);
+        entries.extend(parse_line(line, &mut defaults, root));
     }
     entries
 }

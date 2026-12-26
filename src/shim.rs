@@ -90,21 +90,31 @@ fn run_gated(
     let (dir, scratch) = private_dirs().map_err(failed)?;
     let no_confirm = invocation.no_confirm;
     let session = prepare(dir.path(), scratch.path(), no_confirm, urls).map_err(failed)?;
-    let gate = dir.path().join(GATE_NAME);
-    symlink(own, &gate).map_err(failed)?;
-    let mut command = Command::new(paru);
-    command
-        .args(paru_line(&gate, args))
-        .env(session::VARIABLE, session.root());
+    let mut command = gated_paru(paru, own, args, &session, dir.path()).map_err(failed)?;
     // A query or a search can install nothing, so nothing is read for it.
     let may_build = invocation.may_build;
     let watch = may_build.then(|| watch(&session, own, invocation.other_root));
     let status = supervise::run(&mut command).map_err(failed)?;
     report(&session);
-    if let Some(watch) = watch {
-        after_install(watch, &session);
-    }
+    after_install(watch, &session);
     Ok(status)
+}
+
+/// paru, told to call the gate in `dir` for what it does with a package.
+fn gated_paru(
+    paru: &Path,
+    own: &Path,
+    args: &[OsString],
+    session: &Session,
+    dir: &Path,
+) -> io::Result<Command> {
+    let gate = dir.join(GATE_NAME);
+    symlink(own, &gate)?;
+    let mut command = Command::new(paru);
+    command
+        .args(paru_line(&gate, args))
+        .env(session::VARIABLE, session.root());
+    Ok(command)
 }
 
 /// The session's directory, and one for what builds write.
@@ -139,7 +149,10 @@ fn watch(session: &Session, own: &Path, other_root: bool) -> Watch {
     Watch::start(session.root(), sources, Box::new(names))
 }
 
-fn after_install(watch: Watch, session: &Session) {
+fn after_install(watch: Option<Watch>, session: &Session) {
+    let Some(watch) = watch else {
+        return;
+    };
     // A session that cannot be read may have installed anything.
     let installing = session
         .installing()

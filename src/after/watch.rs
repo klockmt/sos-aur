@@ -67,6 +67,14 @@ impl Watch {
     }
 }
 
+fn surroundings(sources: &Sources) -> Surroundings {
+    Surroundings {
+        system: sources.layout.system.clone(),
+        home: sources.layout.home.clone(),
+        config: sources.layout.config.clone(),
+    }
+}
+
 fn compare(
     sources: &Sources,
     runner: &dyn Runner,
@@ -77,11 +85,7 @@ fn compare(
     let comparison = Comparison::new(sources, runner, before, after, run);
     let findings = findings(&comparison);
     Report {
-        surroundings: Surroundings {
-            system: sources.layout.system.clone(),
-            home: sources.layout.home.clone(),
-            config: sources.layout.config.clone(),
-        },
+        surroundings: surroundings(sources),
         findings: &findings,
         snapshots: &sources.pacman.snapshots(before.marker.log_length()),
         busy: sources.pacman.busy(),

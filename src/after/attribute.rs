@@ -46,11 +46,7 @@ impl<'a> Comparison<'a> {
         after: &'a Snapshot,
         run: &'a Run,
     ) -> Self {
-        let installed = after.installed.iter();
-        let fresh = installed
-            .filter(|(entry, stamp)| before.installed.get(*entry) != Some(*stamp))
-            .map(|(entry, _)| entry.clone())
-            .collect();
+        let fresh = changed_entries(before, after);
         Self {
             sources,
             runner,
@@ -111,8 +107,8 @@ impl<'a> Comparison<'a> {
     fn entry(&self, change: Change, listed: &BTreeMap<PathBuf, String>) -> Option<Finding> {
         let subject = subject_of(&self.after.watched, &change.path);
         if closed(change.before.as_ref()) || closed(change.after.as_ref()) {
-            let untouched = self.created_empty(&change);
-            return (!untouched).then(|| self.inside_closed(subject, change.path));
+            return (!self.created_empty(&change))
+                .then(|| self.inside_closed(subject, change.path));
         }
         if subject == Subject::Accounts && self.is_password_file(&change.path) {
             return Some(Finding::PasswordFile(change.path));
@@ -120,15 +116,20 @@ impl<'a> Comparison<'a> {
         if self.expected(subject, &change) {
             return None;
         }
-        let owner = match &change.after {
-            Some(item) => self.owner(&change.path, item),
-            None => self.owner_of_gone(&change.path, listed),
-        }?;
+        let owner = self.whose(&change, listed)?;
         Some(Finding::Entry {
             subject,
             change,
             owner,
         })
+    }
+
+    /// `None` when pacman put it there or took it away.
+    fn whose(&self, change: &Change, listed: &BTreeMap<PathBuf, String>) -> Option<Owner> {
+        match &change.after {
+            Some(item) => self.owner(&change.path, item),
+            None => self.owner_of_gone(&change.path, listed),
+        }
     }
 
     /// Changes of no interest, whoever owns them.
@@ -137,7 +138,6 @@ impl<'a> Comparison<'a> {
             || self.is_passing(&change.path)
     }
 
-    /// `None` when pacman put it there.
     fn owner(&self, path: &Path, item: &Item) -> Option<Owner> {
         let listed = self.as_listed(path);
         match self.after.owners.get(&listed) {
@@ -281,6 +281,15 @@ impl<'a> Comparison<'a> {
         let transient = self.sources.layout.system.join("run/systemd/transient");
         path.parent() == Some(&*transient) && path.extension().is_none_or(|end| end != "timer")
     }
+}
+
+/// The packages installed or installed again between the two.
+fn changed_entries(before: &Snapshot, after: &Snapshot) -> BTreeSet<String> {
+    let installed = after.installed.iter();
+    installed
+        .filter(|(entry, stamp)| before.installed.get(*entry) != Some(*stamp))
+        .map(|(entry, _)| entry.clone())
+        .collect()
 }
 
 /// A record file directly in sos-aur's records directory.

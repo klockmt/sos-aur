@@ -57,11 +57,9 @@ impl Sources {
         // First, so that a transaction running meanwhile shows later.
         let marker = self.pacman.marker();
         let watched = self.layout.watched();
-        let mut walk = walked(&watched);
-        self.settle_fish(&mut walk.items);
+        let mut walk = self.read(&watched);
         let installed = self.pacman.installed()?;
         let owners = self.pacman.owners(&installed, &wanted(&walk.items))?;
-        walk.unchecked.extend(self.unchecked.iter().cloned());
         Ok(Snapshot {
             accounts: self.accounts()?,
             keys: authorized(&watched),
@@ -73,6 +71,13 @@ impl Sources {
             unchecked: walk.unchecked,
             marker,
         })
+    }
+
+    fn read(&self, watched: &[Watched]) -> Walk {
+        let mut walk = walked(watched);
+        self.settle_fish(&mut walk.items);
+        walk.unchecked.extend(self.unchecked.iter().cloned());
+        walk
     }
 
     /// Its prompts write data there all the time.
@@ -162,13 +167,18 @@ fn hashed(record: &Record) -> [u8; 32] {
     Sha256::digest(record::to_json(record)).into()
 }
 
+/// A record not understood counts as a whole for both.
+fn unread(bytes: &[u8]) -> Stored {
+    let whole = Sha256::digest(bytes).into();
+    Stored {
+        grants: whole,
+        trust: whole,
+    }
+}
+
 fn stored(bytes: &[u8]) -> Stored {
     let Ok(record) = record::from_json(bytes) else {
-        let whole = Sha256::digest(bytes).into();
-        return Stored {
-            grants: whole,
-            trust: whole,
-        };
+        return unread(bytes);
     };
     Stored {
         grants: hashed(&Record {

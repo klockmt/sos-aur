@@ -24,34 +24,40 @@ struct Declared {
 /// In the order of the report.
 pub fn findings(comparison: &Comparison<'_>) -> Vec<Finding> {
     let mut found = keys(comparison);
-    let with_keys: BTreeSet<_> = found
-        .iter()
-        .filter_map(|finding| match finding {
-            Finding::Keys { path, .. } => Some(path.clone()),
-            _ => None,
-        })
-        .collect();
-    let entries = comparison.entries().into_iter().filter(|finding| {
-        !matches!(finding, Finding::Entry { change, .. } if with_keys.contains(&change.path))
-    });
-    found.extend(entries);
-    let accounts = accounts(comparison);
-    // sysusers sets no password; any other change to users may hide one.
-    let declared = accounts.iter().all(|finding| {
-        matches!(
-            finding,
-            Finding::Account {
-                declared_by: Some(_),
-                ..
-            }
-        )
-    });
-    let explained = declared && comparison.before.accounts != comparison.after.accounts;
-    found.retain(|finding| !(explained && matches!(finding, Finding::PasswordFile(_))));
-    found.extend(accounts);
+    found.extend(entries_beside(comparison, &found));
+    add_accounts(comparison, &mut found);
     found.extend(stored(comparison));
     found.sort_by_key(Finding::subject);
     found
+}
+
+/// The entries, except the files already told for their new keys.
+fn entries_beside(comparison: &Comparison<'_>, keys: &[Finding]) -> Vec<Finding> {
+    let with_keys: BTreeSet<_> = keys
+        .iter()
+        .filter_map(|finding| match finding {
+            Finding::Keys { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    let entries = comparison.entries().into_iter();
+    entries
+        .filter(|finding| {
+            !matches!(finding, Finding::Entry { change, .. } if with_keys.contains(&change.path))
+        })
+        .collect()
+}
+
+/// Told accounts, and no password lines that a declared user explains:
+/// sysusers sets no password, any other change to users may hide one.
+fn add_accounts(comparison: &Comparison<'_>, found: &mut Vec<Finding>) {
+    let accounts = accounts(comparison);
+    let declared = accounts.iter().all(
+        |finding| matches!(finding, Finding::Account { declared_by, .. } if declared_by.is_some()),
+    );
+    let explained = declared && comparison.before.accounts != comparison.after.accounts;
+    found.retain(|finding| !(explained && matches!(finding, Finding::PasswordFile(_))));
+    found.extend(accounts);
 }
 
 /// The files that gained a key; other changes to them are told as entries.
@@ -78,10 +84,8 @@ fn keys(comparison: &Comparison<'_>) -> Vec<Finding> {
 /// A repository package's own users are expected; an AUR package's are told.
 fn accounts(comparison: &Comparison<'_>) -> Vec<Finding> {
     let declared = declared(comparison);
-    let changes = comparison
-        .before
-        .accounts
-        .changes(&comparison.after.accounts);
+    let (before, after) = (&comparison.before.accounts, &comparison.after.accounts);
+    let changes = before.changes(after);
     changes
         .into_iter()
         .filter_map(|change| {

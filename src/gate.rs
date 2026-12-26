@@ -269,16 +269,21 @@ impl Gate<'_> {
         ));
     }
 
+    /// What was said and seen of the recipe before the build.
+    fn vetted(&self, dir: &Path) -> io::Result<Vetted> {
+        let digests = self.session.digests(dir)?;
+        Ok(Vetted {
+            files: digests.map(|digests| digests.files).unwrap_or_default(),
+            said: self.session.said(dir)?,
+        })
+    }
+
     fn inspect(&mut self, package: &Package<'_>, archives: &[PathBuf]) -> io::Result<bool> {
         if archives.is_empty() {
             return Ok(true);
         }
         let declared = self.session.names(package.dir)?;
-        let digests = self.session.digests(package.dir)?;
-        let vetted = Vetted {
-            files: digests.map(|digests| digests.files).unwrap_or_default(),
-            said: self.session.said(package.dir)?,
-        };
+        let vetted = self.vetted(package.dir)?;
         let report = self.checks.archive_report(&Built {
             package_base: package.base,
             declared: &declared,

@@ -73,10 +73,12 @@ impl Surroundings {
     /// Only what appeared is removed. A link or permissions are put back as
     /// they were; content is taken back by hand.
     fn removal(&self, subject: Subject, change: &Change) -> Option<String> {
+        self.restore(change)
+            .or_else(|| self.by_content(subject, change))
+    }
+
+    fn by_content(&self, subject: Subject, change: &Change) -> Option<String> {
         let path = &change.path;
-        if let Some(command) = self.restore(change) {
-            return Some(command);
-        }
         let command = |tool: &str| quoted(path).map(|path| format!("{tool} -- {path}"));
         let by_hand = format!("take it out of {} by hand", shown(path));
         match (&change.before, &change.after) {
@@ -104,43 +106,35 @@ impl Surroundings {
             "sudo "
         };
         let new = change.after.as_ref();
-        if let Kind::Link { to, .. } = &old.kind {
-            let to = quoted_target(to)?;
-            return match new.map(|item| &item.kind) {
-                None => Some(format!("{sudo}ln -sT -- {to} {path}")),
-                Some(Kind::Link { .. }) => Some(format!("{sudo}ln -sfnT -- {to} {path}")),
-                Some(_) => None,
-            };
+        match &old.kind {
+            Kind::Link { to, .. } => relink(to, new, sudo, &path),
+            _ => repermit(old, new.filter(|new| new.kind == old.kind)?, sudo, &path),
         }
-        let new = new.filter(|new| new.kind == old.kind)?;
-        let mode = (new.mode != old.mode).then(|| format!("{sudo}chmod {:o} -- {path}", old.mode));
-        let owner = ((new.uid, new.gid) != (old.uid, old.gid))
-            .then(|| format!("sudo chown {}:{} -- {path}", old.uid, old.gid));
-        let commands: Vec<String> = owner.into_iter().chain(mode).collect();
-        (!commands.is_empty()).then(|| commands.join(" && "))
     }
 
     fn enabled(&self, unit: &str, link: &Path) -> Advice {
         let what = format!("service enabled: {unit}, by the new link {}", shown(link));
-        let user = self
-            .config
-            .as_ref()
-            .is_some_and(|config| link.starts_with(config.join("systemd/user")));
-        let (see, disable) = if user {
-            ("systemctl --user cat", "systemctl --user disable --now")
-        } else if link.starts_with(self.system.join("etc/systemd/user")) {
-            ("systemctl --user cat", "sudo systemctl --global disable")
-        } else if link.starts_with(self.system.join("etc/systemd/system")) {
-            ("systemctl cat", "sudo systemctl disable --now")
-        } else {
+        let Some((see, disable)) = self.systemctl(link) else {
             let remove = quoted(link).map(|link| format!("sudo rm -- {link}"));
             return advice(what, Some(format!("systemctl cat -- '{unit}'")), remove);
         };
-        advice(
-            what,
-            Some(format!("{see} -- '{unit}'")),
-            Some(format!("{disable} -- '{unit}'")),
-        )
+        let see = format!("{see} -- '{unit}'");
+        advice(what, Some(see), Some(format!("{disable} -- '{unit}'")))
+    }
+
+    /// How to look at and disable a unit enabled by a link there.
+    fn systemctl(&self, link: &Path) -> Option<(&'static str, &'static str)> {
+        let under = |dir: &str| link.starts_with(self.system.join(dir));
+        let config = self.config.as_ref();
+        if config.is_some_and(|config| link.starts_with(config.join("systemd/user"))) {
+            Some(("systemctl --user cat", "systemctl --user disable --now"))
+        } else if under("etc/systemd/user") {
+            Some(("systemctl --user cat", "sudo systemctl --global disable"))
+        } else if under("etc/systemd/system") {
+            Some(("systemctl cat", "sudo systemctl disable --now"))
+        } else {
+            None
+        }
     }
 
     fn in_home(&self, path: &Path) -> bool {
@@ -155,6 +149,23 @@ impl Surroundings {
             .as_ref()
             .is_some_and(|home| path == home.join(".local/bin/paru"))
     }
+}
+
+fn relink(to: &Path, new: Option<&Item>, sudo: &str, path: &str) -> Option<String> {
+    let to = quoted_target(to)?;
+    match new.map(|item| &item.kind) {
+        None => Some(format!("{sudo}ln -sT -- {to} {path}")),
+        Some(Kind::Link { .. }) => Some(format!("{sudo}ln -sfnT -- {to} {path}")),
+        Some(_) => None,
+    }
+}
+
+fn repermit(old: &Item, new: &Item, sudo: &str, path: &str) -> Option<String> {
+    let mode = (new.mode != old.mode).then(|| format!("{sudo}chmod {:o} -- {path}", old.mode));
+    let owner = ((new.uid, new.gid) != (old.uid, old.gid))
+        .then(|| format!("sudo chown {}:{} -- {path}", old.uid, old.gid));
+    let commands: Vec<String> = owner.into_iter().chain(mode).collect();
+    (!commands.is_empty()).then(|| commands.join(" && "))
 }
 
 fn of_package(what: String, name: &str) -> Advice {
@@ -275,18 +286,21 @@ fn account(change: &AccountChange, declared_by: Option<&str>) -> Advice {
             plain_name(&user.name).map(|name| format!("getent passwd {name}")),
             Some("sudo vipw".into()),
         ),
-        AccountChange::RemovedUser(name) => advice(
-            format!("user removed: {}", printable(name)),
-            None,
-            Some("put it back from /etc/passwd- or a snapshot".into()),
-        ),
+        AccountChange::RemovedUser(name) => removed_user(name),
         AccountChange::NewMember { group, user } => member(group, user, &by),
-        AccountChange::StrangeLine(file) => advice(
-            format!("new line in {file} that sos-aur cannot read"),
-            Some(format!("cat -- {file}")),
-            None,
-        ),
+        AccountChange::StrangeLine(file) => strange_line(file),
     }
+}
+
+fn removed_user(name: &str) -> Advice {
+    let what = format!("user removed: {}", printable(name));
+    let undo = "put it back from /etc/passwd- or a snapshot";
+    advice(what, None, Some(undo.into()))
+}
+
+fn strange_line(file: &str) -> Advice {
+    let what = format!("new line in {file} that sos-aur cannot read");
+    advice(what, Some(format!("cat -- {file}")), None)
 }
 
 fn state(user: &User) -> String {
