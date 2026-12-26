@@ -102,6 +102,18 @@ rejected; there is no silent fallback to an unisolated build.
   `npm`/`bun install`; files under `/home`, `/root`, or `/etc/ld.so.preload`.
 - Suspicious: new setuid/setgid or file capabilities, self-enabling services,
   pacman hooks, sudoers or polkit rules, kernel modules (DKMS included).
+- The archive is read as pacman reads it and never extracted. One makepkg could
+  not have written is dangerous: a line break in a name or an extra name in
+  `.MTREE` makes pacman own, and later delete, files of other packages. One that
+  cannot be read to the end is suspicious.
+- Scripts that run only later are at most suspicious: official packages trip
+  traur's blocking rules there. Common, legitimate routes (`profile.d`,
+  autostart, D-Bus services) are notices unless traur calls the script malicious.
+- A link to a directory counts as the directory: linking a hook or unit directory
+  elsewhere is judged like putting files in it.
+- What was already asked about a recipe file is not asked again for an identical
+  `.INSTALL`. Anything new or worse in the archive still asks.
+- Compiled programs are not analyzed.
 
 **After the install**
 Compare snapshots taken before and after: enabled services (system and user),
