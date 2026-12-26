@@ -85,6 +85,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An archive with a file and no entry for its directory is dangerous: pacman
   makes a directory there even over a symlink, `/lib64` included, and makepkg
   never writes one.
+- A line in a settings file is judged every way a program may cut it, so a
+  comment ending in a backslash, a split word or a lone carriage return hides
+  nothing.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

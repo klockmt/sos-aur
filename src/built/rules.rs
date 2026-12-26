@@ -3,6 +3,7 @@
 
 use super::finding::Level;
 use super::finding::Level::{Notice, Suspicious};
+use super::lines::readings;
 use super::units;
 
 /// What a rule found: the line that shows it.
@@ -23,7 +24,7 @@ pub struct Rule {
 
 impl Rule {
     pub fn judge(&self, text: &str) -> Option<Hit> {
-        (self.judge)(&joined(text))
+        (self.judge)(&readings(text, &['#']).join("\n"))
     }
 }
 
@@ -132,13 +133,6 @@ fn environment_file(path: &str) -> bool {
     in_etc_or_lib(path, "environment.d/")
         || path == "etc/environment"
         || (units::in_systemd(path) && path.ends_with(".conf") && path.contains(".conf.d/"))
-}
-
-/// Without comment lines, and with continued lines in one piece.
-fn joined(text: &str) -> String {
-    let text = text.replace("\\\n", " ");
-    let meant = |line: &&str| !line.trim_start().starts_with('#');
-    text.lines().filter(meant).collect::<Vec<_>>().join("\n")
 }
 
 fn first(text: &str, level: Level, found: impl Fn(&str) -> bool) -> Option<Hit> {

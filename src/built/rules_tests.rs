@@ -156,3 +156,28 @@ fn pam_files_are_noted_and_those_that_run_programs_asked_about() {
     let noted = judged(path, "auth include system-auth");
     assert_eq!(noted.map(|(level, _)| level), Some(Notice));
 }
+
+/// Each case is read this way by the program that reads the file.
+#[test]
+fn a_line_is_read_every_way_its_program_cuts_it() {
+    for (path, text) in [
+        // udev and systemd do not continue a comment.
+        ("usr/lib/udev/rules.d/a.rules", "# note \\\nRUN+=\"/a\"\n"),
+        (
+            "usr/lib/tmpfiles.d/a.conf",
+            "# note \\\nf /etc/sudoers.d/a 0440\n",
+        ),
+        // udev and kmod join without a blank.
+        ("usr/lib/udev/rules.d/a.rules", "RU\\\nN+=\"/a\"\n"),
+        ("usr/lib/modprobe.d/a.conf", "ins\\\ntall x /a\n"),
+        // systemd ends a line at a carriage return.
+        ("usr/lib/sysctl.d/a.conf", "# x\rkernel.modprobe = /a\n"),
+        ("usr/lib/udev/rules.d/a.rules", "# x\rRUN+=\"/a\"\r\n"),
+        (
+            "usr/lib/systemd/system-preset/a.preset",
+            "\u{feff}enable a.service\n",
+        ),
+    ] {
+        assert!(asks(path, text), "{path}: {text:?}");
+    }
+}

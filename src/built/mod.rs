@@ -8,6 +8,7 @@ mod finding;
 #[cfg(test)]
 mod fixture;
 mod installed;
+mod lines;
 mod links;
 mod pkginfo;
 mod place;
