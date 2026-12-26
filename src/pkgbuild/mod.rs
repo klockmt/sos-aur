@@ -194,4 +194,6 @@ fn listed_sources(values: &dyn Fn(&str) -> Vec<String>, suffix: &str) -> Vec<Sou
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod tests;

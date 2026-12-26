@@ -181,7 +181,7 @@ impl<'a> Walker<'a> {
         let words = self.arguments()?;
         let first = words.first().and_then(|word| plain(word));
         match name {
-            "true" | "echo" | "return" | "msg" | "msg2" | "warning" | "error" => Ok(()),
+            "true" | "echo" | "msg" | "msg2" | "warning" | "error" => Ok(()),
             "printf" if !first.is_some_and(|option| option.starts_with("-v")) => Ok(()),
             "shopt" if only_globbing(&words) => Ok(()),
             "export" => self.export(&words, conditional),

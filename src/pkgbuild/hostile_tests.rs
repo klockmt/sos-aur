@@ -1,0 +1,94 @@
+//! Recipes written to be read as one thing and run as another. For each, the
+//! reader either says it cannot tell or agrees with what bash does when
+//! sourcing the file as makepkg does.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::Command;
+
+use super::*;
+use crate::runner::SystemRunner;
+
+/// What bash ends up with, by name.
+fn sourced(dir: &Path) -> HashMap<String, Vec<String>> {
+    let script = dir.join("oracle.sh");
+    fs::write(&script, include_str!("oracle.sh")).expect("write");
+    let output = Command::new("bash")
+        .args(["--norc", "--noprofile"])
+        .arg(&script)
+        .arg(dir.join("PKGBUILD"))
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .output()
+        .expect("bash");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut fields = text.split_terminator('\0');
+    let mut found = HashMap::new();
+    while let (Some(name), Some(count)) = (fields.next(), fields.next()) {
+        let count = count.parse().expect("a count");
+        let values = fields.by_ref().take(count).map(String::from).collect();
+        found.insert(name.to_string(), values);
+    }
+    found
+}
+
+/// The sources with their checksums, the url and the keys, as `Declared` has
+/// them.
+fn as_declared(found: &HashMap<String, Vec<String>>) -> Declared {
+    let list = |name: &str| found.get(name).cloned().unwrap_or_default();
+    let mut sources = Vec::new();
+    for suffix in ["", "_x86_64"] {
+        for (at, entry) in list(&format!("source{suffix}")).into_iter().enumerate() {
+            let sums = ALGORITHMS.iter().filter_map(|algorithm| {
+                let sums = list(&format!("{algorithm}sums{suffix}"));
+                Some((*algorithm, sums.get(at)?.clone()))
+            });
+            sources.push(Source {
+                entry,
+                sums: sums.collect(),
+            });
+        }
+    }
+    Declared {
+        url: list("url").into_iter().next(),
+        keys: list("validpgpkeys"),
+        sources,
+        ..Declared::default()
+    }
+}
+
+/// `Err` when the reader and bash disagree about a file it claims to read.
+fn disagreement(pkgbuild: &str) -> Result<(), String> {
+    let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+    fs::write(dir.path().join("PKGBUILD"), pkgbuild).expect("write");
+    let Ok(read) = read(dir.path(), &SystemRunner::from_env(), "x86_64") else {
+        return Ok(());
+    };
+    let found = sourced(dir.path());
+    let Some(_) = found.get("sourced") else {
+        return Ok(()); // makepkg stops: nothing is downloaded.
+    };
+    let truth = as_declared(&found);
+    let same = read.url == truth.url && read.keys == truth.keys && read.sources == truth.sources;
+    let both = format!("{pkgbuild:?}\n  reader: {read:?}\n  bash:   {truth:?}");
+    same.then_some(()).ok_or(both)
+}
+
+fn none_disagree(cases: &[&str]) {
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|case| disagreement(case).err())
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_return_does_not_hide_what_came_before_it() {
+    none_disagree(&[
+        "source=(evil)\nreturn 0\nsource=(good)\n",
+        "source=(evil)\ntrue && return 0\nsource=(good)\n",
+        "source=(evil)\n[[ -z x ]] || return 0\nsource=(good)\n",
+        "source=(evil)\nif [[ -n x ]]; then return; fi\nsource=(good)\n",
+        "source=(evil)\ncase x in x) return ;; esac\nsource=(good)\n",
+    ]);
+}
