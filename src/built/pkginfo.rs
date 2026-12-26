@@ -65,6 +65,8 @@ impl PkgInfo {
             let Some(value) = rest.strip_prefix("= ") else {
                 continue;
             };
+            // libalpm compares C strings.
+            let (key, value) = (before_nul(key), before_nul(value));
             match key {
                 "pkgname" => self.names.push(value.into()),
                 "provides" | "conflict" | "replaces" => {
@@ -74,6 +76,10 @@ impl PkgInfo {
             }
         }
     }
+}
+
+fn before_nul(text: &str) -> &str {
+    text.split_once('\0').map_or(text, |(start, _)| start)
 }
 
 /// What the recipe said the package base builds, as it was before the build.

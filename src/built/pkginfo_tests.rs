@@ -25,6 +25,14 @@ fn reads_lines_as_libalpm_does() {
     assert_eq!(found.claims.len(), 3);
 }
 
+/// libalpm compares C strings, so a NUL ends the key or the value there.
+#[test]
+fn a_nul_cuts_a_key_or_value_as_it_does_for_libalpm() {
+    let found = info("pkgname = a\npkgname\0x = b\nconflict\0y = bash\0z\n");
+    assert_eq!(found.names, ["a", "b"]);
+    assert_eq!(found.claims, [("conflict".to_string(), "bash".to_string())]);
+}
+
 #[test]
 fn the_name_must_be_the_one_listed_and_single() {
     let one = info("pkgname = a\n");

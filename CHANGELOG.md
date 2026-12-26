@@ -99,6 +99,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A system unit named `display-manager.service`, `plymouth-start.service` or
   `dbus-org.*.service` is suspicious: something installed already wants it, so
   it starts without being enabled.
+- A NUL in a `.PKGINFO` key no longer hides a second `pkgname` or a claim on a
+  system package; pacman reads past it.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.
