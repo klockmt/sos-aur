@@ -9,12 +9,12 @@ pub mod channel;
 pub mod compare;
 pub mod diff;
 #[cfg(test)]
-mod fake_system;
+pub(crate) mod fake_system;
 pub mod finding;
 mod fish;
 pub mod item;
 pub mod keys;
-mod mtree;
+pub(crate) mod mtree;
 pub mod pacman;
 pub mod places;
 pub mod report;

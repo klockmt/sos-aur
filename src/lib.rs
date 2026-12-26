@@ -32,6 +32,7 @@ pub mod recipe_files;
 pub mod record;
 pub mod runner;
 pub mod sanitize;
+pub mod scan;
 pub mod session;
 pub mod shell_file;
 pub mod shim;
