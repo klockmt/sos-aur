@@ -169,7 +169,7 @@ const PLACES: [(&str, Route); 65] = [
 ];
 
 /// Directories whose files are read for what they say (`rules`, `units`).
-const READ: [&str; 24] = [
+const READ: [&str; 25] = [
     "etc/udev/rules.d/",
     "usr/lib/udev/rules.d/",
     "etc/tmpfiles.d/",
@@ -186,6 +186,7 @@ const READ: [&str; 24] = [
     "usr/lib/systemd/",
     "usr/share/systemd/user/",
     "etc/ld.so.conf.d/",
+    "usr/lib/ld.so.conf.d/",
     "usr/share/polkit-1/actions/",
     "etc/pam.d/",
     "usr/lib/pam.d/",

@@ -112,7 +112,7 @@ const RULES: [Rule; 10] = [
         "library-path",
         "adds a directory every program loads libraries from",
         false,
-        |path| path == "etc/ld.so.conf" || path.starts_with("etc/ld.so.conf.d/"),
+        |path| path == "etc/ld.so.conf" || LIBRARY_LISTS.iter().any(|d| path.starts_with(d)),
         library_path
     ),
     rule!(
@@ -223,6 +223,9 @@ fn globbed(key: &str, name: &str) -> bool {
     }
 }
 
+/// The directories Arch's `ld.so.conf` includes.
+const LIBRARY_LISTS: [&str; 2] = ["etc/ld.so.conf.d/", "usr/lib/ld.so.conf.d/"];
+
 /// Libraries from a directory anyone can write to are worth a question.
 fn library_path(text: &str) -> Option<Hit> {
     let odd = first(text, Suspicious, |line| {
@@ -230,13 +233,17 @@ fn library_path(text: &str) -> Option<Hit> {
         let line = line.split('#').next().unwrap_or_default().trim();
         let included = line.strip_prefix("include");
         match included.filter(|rest| rest.starts_with(char::is_whitespace)) {
-            Some(files) => files
-                .split_whitespace()
-                .any(|file| !file.starts_with("/etc/ld.so.conf.d/") || file.contains("..")),
+            Some(files) => files.split_whitespace().any(|file| !judged_list(file)),
             None => !line.is_empty() && !system_directory(line),
         }
     });
     odd.or_else(|| first(text, Notice, |line| !line.is_empty()))
+}
+
+/// Whether an `include` of `file` reads lists that are judged themselves.
+fn judged_list(file: &str) -> bool {
+    let under = file.strip_prefix('/').unwrap_or_default();
+    !file.contains("..") && LIBRARY_LISTS.iter().any(|list| under.starts_with(list))
 }
 
 fn system_directory(path: &str) -> bool {

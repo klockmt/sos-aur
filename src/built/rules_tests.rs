@@ -190,6 +190,22 @@ fn library_directories_anyone_can_write_are_asked_about() {
     );
 }
 
+/// Arch's `ld.so.conf` includes `/usr/lib/ld.so.conf.d` as well.
+#[test]
+fn library_lists_under_usr_lib_are_judged_too() {
+    both(
+        "usr/lib/ld.so.conf.d/x.conf",
+        &["/tmp/lib", "include /tmp/x.conf"],
+        &["/usr/lib/x"],
+    );
+    both(
+        "etc/ld.so.conf",
+        &["include /usr/lib/other/*.conf"],
+        &["include /usr/lib/ld.so.conf.d/*.conf"],
+    );
+    assert!(super::super::place::concerns("usr/lib/ld.so.conf.d/x.conf"));
+}
+
 #[test]
 fn polkit_actions_that_grant() {
     let action = |answer: &str| format!("<action><allow_active>{answer}</allow_active></action>");

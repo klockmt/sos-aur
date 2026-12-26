@@ -112,8 +112,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it starts without being enabled.
 - A NUL in a `.PKGINFO` key no longer hides a second `pkgname` or a claim on a
   system package; pacman reads past it.
-- An `include` in `ld.so.conf` that reads outside `/etc/ld.so.conf.d` is
-  suspicious.
+- Library lists in `/usr/lib/ld.so.conf.d`, which Arch includes, are judged
+  like those in `/etc`, and an `include` in `ld.so.conf` that reads outside the
+  two is suspicious.
 - A `sysctl.d` glob that can name a key which makes the kernel run a program
   is suspicious.
 - An archive list with anything makepkg would not print itself rejects the
