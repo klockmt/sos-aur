@@ -185,7 +185,7 @@ fn arrays_appends_and_words_follow_bash() {
         "source=(x)\nurl=a\n[[ -n x ]] && url=b\n",
         "if [[ -n x ]]; then _a=(1 2); fi\n_a=y\nsource=(\"${_a[@]}\")\n",
         "source=(a\\\nb)\n",
-        "_v=abc\nsource=(a)\nsource+=\"${_v:}\"\n",
+        "_v=abc\nsource=(a)\nsource+=\"${_v:}\"\ntrue\n",
     ]);
 }
 
