@@ -8,12 +8,21 @@
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::path::PathBuf;
 
 use crate::checks::{ArchiveCheck, Built, CheckError, Checks, Recipe, RecipeCheck};
+use crate::isolation::bwrap::Bind;
 use crate::listing::package_name;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
 struct Forced;
+
+/// Where the recipes of the container tests leave their markers, visible inside
+/// the sandbox of a test build.
+pub fn markers() -> Option<Bind> {
+    let events = PathBuf::from(env::var_os("SOSAUR_TEST_EVENTS")?);
+    events.parent().filter(|dir| dir.is_dir()).map(Bind::same)
+}
 
 pub fn add(checks: &mut Checks) {
     checks.recipe.push(Box::new(Forced));

@@ -6,6 +6,22 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Build isolation: every makepkg call runs inside `bwrap`, now required. Recipe
+  code sees the system directories read-only, its clone without `.git`, and a
+  private HOME that the calls of one package share for one run; not your files,
+  session, variables or processes. Everything it starts dies with the call. If
+  this cannot be set up, the package is rejected, and nothing turns it off.
+  Build output goes through a pseudo-terminal or pipe of its own, so what you
+  type during a build does not reach it.
+- Directories that makepkg.conf shares between packages (PKGDEST, SRCDEST,
+  LOGDEST and the like) get a `sos-aur/<base>` part per package, and only the
+  listed, declared archives of a build move to PKGDEST.
+- Signing packages (`sign` in BUILDENV, `--sign`) is refused: it would put your
+  private key within the recipe's reach. Source signatures (`validpgpkeys`)
+  are verified with a copy of just those public keys.
+- An archive or `.sig` that is a link or has a second name is refused, and so is
+  an archive list naming a file outside PKGDEST or a recipe file turned into
+  something else.
 - Verdict model (clean, suspicious, dangerous) and the two check stages, recipe
   and archive. A check that fails counts as suspicious.
 - Questions on the terminal, default no. Control and direction characters from a

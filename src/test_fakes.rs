@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
+use std::path::PathBuf;
 
 use crate::digest::Digests;
 use crate::makepkg::Makepkg;
@@ -37,6 +38,9 @@ pub struct FakeMakepkg {
     pub status: i32,
     pub listing: Vec<u8>,
     pub calls: Vec<String>,
+    pub package_dir: PathBuf,
+    /// The archives it was asked to publish, call after call.
+    pub published: Vec<PathBuf>,
 }
 
 impl FakeMakepkg {
@@ -55,6 +59,15 @@ impl Makepkg for FakeMakepkg {
     fn capture(&mut self, args: &[OsString]) -> io::Result<(i32, Vec<u8>)> {
         self.record(args);
         Ok((self.status, self.listing.clone()))
+    }
+
+    fn package_dir(&mut self) -> io::Result<PathBuf> {
+        Ok(self.package_dir.clone())
+    }
+
+    fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()> {
+        self.published.extend_from_slice(listed);
+        Ok(())
     }
 }
 

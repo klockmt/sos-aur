@@ -1,6 +1,7 @@
 //! What one paru run remembers between the separate gate processes. Anything
 //! missing or malformed is an error, which the gate turns into a rejection.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -44,6 +45,7 @@ impl Session {
         fs::create_dir(root.join("maintainers"))?;
         fs::create_dir(root.join("digests"))?;
         fs::create_dir(root.join("names"))?;
+        fs::create_dir(root.join("keys"))?;
         fs::create_dir(root.join("said"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
@@ -137,6 +139,32 @@ impl Session {
     pub fn names(&self, clone_dir: &Path) -> io::Result<Vec<String>> {
         let stored = self.text("names", clone_dir)?.unwrap_or_default();
         Ok(stored.lines().map(String::from).collect())
+    }
+
+    /// `validpgpkeys` from `.SRCINFO`, before any recipe code ran.
+    pub fn record_keys(&self, clone_dir: &Path, keys: &[String]) -> io::Result<()> {
+        fs::write(self.record("keys", clone_dir)?, keys.join("\n"))
+    }
+
+    pub fn keys(&self, clone_dir: &Path) -> io::Result<Vec<String>> {
+        let stored = self.text("keys", clone_dir)?.unwrap_or_default();
+        Ok(stored.lines().map(String::from).collect())
+    }
+
+    /// Where the run keeps each package's private build files.
+    pub fn record_scratch(&self, scratch: &Path) -> io::Result<()> {
+        fs::write(self.root.join("scratch"), scratch.as_os_str().as_bytes())
+    }
+
+    pub fn scratch(&self) -> io::Result<PathBuf> {
+        let stored = fs::read(self.root.join("scratch"))?;
+        let path = PathBuf::from(OsStr::from_bytes(&stored));
+        if path.is_absolute() {
+            return Ok(path);
+        }
+        Err(invalid(format!(
+            "scratch is {path:?}, expected an absolute directory"
+        )))
     }
 
     fn text(&self, kind: &str, clone_dir: &Path) -> io::Result<Option<String>> {

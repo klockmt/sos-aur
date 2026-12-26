@@ -168,7 +168,7 @@ fn too_slow(call: &Call) -> String {
     format!("{} took over {:?}", call.program, call.timeout)
 }
 
-fn find(search_path: &OsStr, program: &str) -> Option<PathBuf> {
+pub(crate) fn find(search_path: &OsStr, program: &str) -> Option<PathBuf> {
     env::split_paths(search_path)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program))

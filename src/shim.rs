@@ -84,7 +84,10 @@ fn run_gated(
     let failed = |error: std::io::Error| format!("cannot run {}: {error}", paru.display());
     let parent = session_parent(env::var_os("XDG_RUNTIME_DIR"));
     let dir = PrivateDir::create(&parent).map_err(failed)?;
-    let session = prepare(dir.path(), no_confirm, urls).map_err(failed)?;
+    // On disk: downloads can outgrow the runtime directory, held in memory.
+    let scratch = PrivateDir::create(Path::new("/var/tmp"))
+        .map_err(|error| format!("cannot create a build directory in /var/tmp: {error}"))?;
+    let session = prepare(dir.path(), scratch.path(), no_confirm, urls).map_err(failed)?;
     let gate = dir.path().join(GATE_NAME);
     symlink(own, &gate).map_err(failed)?;
     let mut command = Command::new(paru);
@@ -96,8 +99,14 @@ fn run_gated(
     Ok(status)
 }
 
-fn prepare(root: &Path, no_confirm: bool, urls: Option<AurUrls>) -> std::io::Result<Session> {
+fn prepare(
+    root: &Path,
+    scratch: &Path,
+    no_confirm: bool,
+    urls: Option<AurUrls>,
+) -> std::io::Result<Session> {
     let session = Session::start(root, no_confirm)?;
+    session.record_scratch(scratch)?;
     if let Some(urls) = urls {
         session.record_aur(&urls)?;
     }

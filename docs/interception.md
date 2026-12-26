@@ -16,6 +16,10 @@ reruns every scenario.
 - The AUR is a mock on loopback (`tests/container/aur.py`): RPC `info` and git
   repositories over dumb HTTP, reached with `--aururl`. paru's AUR resolving,
   cloning, building and installing run unchanged.
+- bwrap runs inside the rootless container, which needs
+  `--security-opt unmask=/proc/*`, or it cannot mount its own /proc, and
+  `--security-opt seccomp=unconfined`, or podman refuses `sethostname`. A real
+  host has neither restriction.
 - The containers have no network. The only pacman repository is a local
   `file://` one, without signatures, with `DisableSandbox`.
 - `--skipreview` is always passed. The review step was not tested.

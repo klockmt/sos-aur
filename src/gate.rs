@@ -3,7 +3,9 @@
 //! they exist, including cached ones paru will not rebuild.
 
 use std::ffi::OsString;
+use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::approval::{self, Memory};
@@ -109,6 +111,8 @@ impl Gate<'_> {
             .flatten()
             .unwrap_or_default();
         let names: Vec<String> = srcinfo::package_names(&text).map(String::from).collect();
+        let keys: Vec<String> = srcinfo::valid_pgp_keys(&text).map(String::from).collect();
+        self.session.record_keys(package.dir, &keys)?;
         self.session.record_names(package.dir, &names)
     }
 
@@ -198,14 +202,29 @@ impl Gate<'_> {
         let (status, listed) = self.makepkg.capture(args)?;
         if status == 0 {
             let archives = listing::parse(&listed).map_err(io::Error::other)?;
+            self.expect_in_package_dir(&archives)?;
             self.session.record_listing(package.dir, &listed)?;
-            if !self.inspect(package, &existing(&archives)?)? {
+            if !self.inspect(package, &existing(package.dir, &archives)?)? {
                 return Ok(REJECTED);
             }
         }
         stdout.write_all(&listed)?;
         stdout.flush()?;
         Ok(status)
+    }
+
+    /// A recipe can set PKGDEST itself, and name any file for paru to install.
+    fn expect_in_package_dir(&mut self, archives: &[PathBuf]) -> io::Result<()> {
+        let dir = self.makepkg.package_dir()?;
+        let outside = archives.iter().find(|path| path.parent() != Some(&*dir));
+        match outside {
+            Some(path) => fault(&format!(
+                "archive list names {}, expected a file in {}",
+                printable(&path.display().to_string()),
+                dir.display()
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Any other call. After a listing it may have built the listed archives.
@@ -216,15 +235,30 @@ impl Gate<'_> {
             return fault("build requested before any archive listing");
         }
         let status = self.makepkg.run(args)?;
+        self.explain_failure(package, status);
         let Some(listed) = listed.filter(|_| status == 0) else {
             return Ok(status);
         };
-        let archives = existing(&listed)?;
+        self.makepkg.publish(&listed)?;
+        let archives = existing(package.dir, &listed)?;
         if builds && (archives.is_empty() || unbuilt(&listed, &archives)) {
             return fault("the build did not create every listed archive");
         }
         let admitted = self.inspect(package, &archives)?;
         Ok(if admitted { status } else { REJECTED })
+    }
+
+    /// A build can fail only because of what the isolation keeps from it. Not
+    /// said for a signal, which is the user stopping it.
+    fn explain_failure(&mut self, package: &Package<'_>, status: i32) {
+        if status == 0 || status > 128 {
+            return;
+        }
+        let name = printable(package.base);
+        self.terminal.tell(&format!(
+            "sos-aur: {name}: makepkg ran isolated, without your files, session or variables; \
+             if the build needs one of them, that is why it failed"
+        ));
     }
 
     fn inspect(&mut self, package: &Package<'_>, archives: &[PathBuf]) -> io::Result<bool> {
@@ -267,7 +301,10 @@ impl Gate<'_> {
     }
 
     fn fail(&mut self, package: &Package<'_>, error: &io::Error) -> i32 {
-        let reason = format!("could not be checked: {error}");
+        let reason = match error.kind() {
+            io::ErrorKind::Unsupported => error.to_string(),
+            _ => format!("could not be checked: {error}"),
+        };
         let name = printable(package.base);
         let shown = printable(&reason);
         self.terminal
@@ -298,15 +335,40 @@ fn builds(args: &[OsString]) -> bool {
     })
 }
 
-/// makepkg also lists archives it may never create, such as `-debug`.
-fn existing(listed: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+/// The listed archives that exist; makepkg also lists ones it may never
+/// create, such as `-debug`. pacman follows links and reads a `.sig` beside an
+/// archive, so both must be plain files with no other name a build could write.
+fn existing(clone: &Path, listed: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for path in listed {
-        if path.try_exists()? {
+        let mut signature = path.clone().into_os_string();
+        signature.push(".sig");
+        plain(clone, Path::new(&signature))?;
+        if plain(clone, path)? {
             found.push(path.clone());
         }
     }
     Ok(found)
+}
+
+/// Whether there is a plain file. Anything else in the clone is the recipe's
+/// doing and is removed, or paru would take it for a cached archive.
+fn plain(clone: &Path, path: &Path) -> io::Result<bool> {
+    let found = match fs::symlink_metadata(path) {
+        Ok(found) => found,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    if found.is_file() && found.nlink() == 1 {
+        return Ok(true);
+    }
+    if path.starts_with(clone) && !found.is_dir() {
+        fs::remove_file(path)?;
+    }
+    fault(&format!(
+        "{} is a link or not a file, expected a built archive",
+        printable(&path.display().to_string())
+    ))
 }
 
 #[cfg(test)]

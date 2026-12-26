@@ -238,6 +238,10 @@ source /tests/recipe.sh
 source /tests/unread.sh
 # shellcheck source=tests/container/archive.sh
 source /tests/archive.sh
+# shellcheck source=tests/container/isolation.sh
+source /tests/isolation.sh
+# shellcheck source=tests/container/builds.sh
+source /tests/builds.sh
 
 setup >/dev/null || exit 2
 "$@"

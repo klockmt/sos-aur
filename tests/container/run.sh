@@ -32,6 +32,13 @@ readonly scenarios=(
     real_media_polyglot real_srcinfo_payload
     real_severity_by_kind real_undecodable_script
     real_answer_across_updates real_answer_after_a_download
+    isolation_proc_pipe isolation_background isolation_other_build
+    isolation_home isolation_git isolation_recipe_files isolation_linked_archive
+    isolation_keystrokes isolation_interrupt
+    build_c_program build_split build_git_version build_aur_dependency
+    build_cached build_private_home build_shared_directories build_signed_source
+    build_failing_recipe
+    refuse_without_bwrap refuse_broken_bwrap refuse_signing
 )
 
 run() {
@@ -45,8 +52,11 @@ run() {
 
 run_scenario() {
     local name=$1 log
+    # For bwrap to work as on a real host: a /proc that can be mounted again
+    # (podman masks parts of its own) and no seccomp filter (podman's refuses
+    # sethostname inside the sandbox).
     local command=(podman run --rm --network=none --name "$image-$name"
-        -v "$here:/tests:ro,z" "$image" bash /tests/scenarios.sh "$name")
+        --security-opt 'unmask=/proc/*' --security-opt seccomp=unconfined -v "$here:/tests:ro,z" "$image" bash /tests/scenarios.sh "$name")
     if [[ ${DRY_RUN:-} == 1 ]]; then
         run "${command[@]}"
         return

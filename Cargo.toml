@@ -11,8 +11,9 @@ publish = false
 test-checks = []
 
 [dependencies]
-# Discarding typed-ahead input and open flags without unsafe code.
-rustix = { version = "1", default-features = false, features = ["std", "termios", "fs"] }
+# Discarding typed-ahead input, open flags, the user id and pseudo-terminals,
+# all without unsafe code.
+rustix = { version = "1", default-features = false, features = ["std", "termios", "fs", "process", "pty"] }
 # The store, traur's report and the AUR RPC.
 serde_json = "1"
 # The recipe digest.

@@ -81,7 +81,7 @@ fn run_gate(args: &[OsString]) -> ExitCode {
         records: outside.records.as_ref(),
         runner: outside.runner.as_ref(),
         terminal: &mut terminal,
-        makepkg: &mut SystemMakepkg,
+        makepkg: &mut SystemMakepkg::new(&session, &dir, outside.runner.as_ref()),
     };
     let status = gate.answer(&dir, args, &mut io::stdout().lock());
     ExitCode::from(u8::try_from(status).unwrap_or(1))

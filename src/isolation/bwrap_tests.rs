@@ -1,0 +1,71 @@
+use super::*;
+
+fn plan() -> Plan {
+    Plan {
+        clone: "/home/u/clone/pkg".into(),
+        git: GitEntry::Directory,
+        etc: vec!["java-openjdk".into()],
+        read_only: vec![Bind::new("/s/passwd", "/etc/passwd")],
+        writable: vec![Bind::new("/s/home", HOME)],
+        environment: vec![("HOME".into(), HOME.into())],
+        network: true,
+    }
+}
+
+fn words(plan: &Plan) -> String {
+    let args = arguments(plan);
+    let words: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+    words.join(" ")
+}
+
+#[test]
+fn starts_empty_and_isolates_everything() {
+    let line = words(&plan());
+    for wanted in [
+        "--unshare-all --unshare-user --disable-userns --share-net",
+        "--new-session --die-with-parent --as-pid-1 --cap-drop ALL",
+        "--ro-bind-try /usr /usr",
+        "--ro-bind-try /etc/java-openjdk /etc/java-openjdk",
+        "--clearenv --setenv HOME /build/home",
+        "--remount-ro /",
+    ] {
+        assert!(line.contains(wanted), "{wanted}: {line}");
+    }
+}
+
+#[test]
+fn binds_neither_the_root_nor_a_home() {
+    let line = words(&plan());
+    for forbidden in [
+        " / / ",
+        " /home /home",
+        " /home/u /home/u",
+        " /etc /etc ",
+        " /var /var ",
+        "/run/user",
+    ] {
+        assert!(!line.contains(forbidden), "{forbidden}: {line}");
+    }
+    let targets = line.split(' ').filter(|word| *word == "/home/u").count();
+    assert_eq!(targets, 0);
+}
+
+#[test]
+fn git_is_covered_after_the_clone() {
+    let mut plan = plan();
+    let line = words(&plan);
+    let clone = line.find("--bind /home/u/clone/pkg").expect("clone");
+    let hidden = line
+        .find("--tmpfs /home/u/clone/pkg/.git --remount-ro /home/u/clone/pkg/.git")
+        .expect("hidden");
+    assert!(clone < hidden);
+    plan.git = GitEntry::File;
+    assert!(words(&plan).contains("--ro-bind /dev/null /home/u/clone/pkg/.git"));
+}
+
+#[test]
+fn a_call_without_network_keeps_its_own_namespace() {
+    let mut plan = plan();
+    plan.network = false;
+    assert!(!words(&plan).contains("--share-net"));
+}

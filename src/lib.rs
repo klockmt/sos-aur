@@ -15,6 +15,7 @@ pub mod enable;
 pub mod extra_scan;
 pub mod gate;
 pub mod git;
+pub mod isolation;
 pub mod judge;
 pub mod listing;
 pub mod makepkg;

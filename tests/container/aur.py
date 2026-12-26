@@ -10,8 +10,11 @@ aur.py scriptlet NAME LINE
 aur.py add-file NAME PATH      (content on stdin)
 aur.py add-link NAME PATH TARGET
 aur.py add-download NAME       (a source whose file name has the version)
+aur.py remove-file NAME PATH   (the commit before still has it)
 aur.py edit NAME OLD NEW       (in the PKGBUILD)
 aur.py bump NAME VERSION       (pkgver, and pkgrel becomes 2)
+aur.py upstream NAME           (a source repository: tag v1.0, two commits after)
+aur.py srcinfo NAME LINE       (one more field of the package base)
 aur.py serve
 """
 
@@ -35,8 +38,8 @@ arch=(any)
 depends=({depends})
 install={name}.install
 # Top-level code, standing in for a malicious recipe.
-touch /tmp/markers/{name}-{version}.sourced
-echo "sourced {name} {version} gated=${{SOSAUR_GATE:-no}}" >>/tmp/markers/events
+touch /tmp/markers/{name}-{version}.sourced 2>/dev/null || :
+echo "sourced {name} {version} gated=${{SOSAUR_GATE:-no}}" >>/tmp/markers/events 2>/dev/null || :
 """
 PACKAGE = 'package() {{ install -Dm644 /dev/null "$pkgdir/usr/share/{name}/{version}"; }}\n'
 
@@ -204,6 +207,33 @@ def push_path(name, path):
     git(bare, "update-server-info")
 
 
+def remove_file(name, path):
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    git(work, "rm", "-q", path)
+    git(work, "commit", "-q", "-m", path)
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+
+def upstream(name):
+    """A source repository to clone, with history for a pkgver() to read."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    work.mkdir(parents=True)
+    git(work, "init", "-q", "-b", "master")
+    git(work, "init", "-q", "--bare", "-b", "master", str(bare))
+    for number in range(3):
+        (work / "file").write_text(f"{number}\n")
+        git(work, "add", "file")
+        git(work, "commit", "-q", "-m", str(number))
+        if number == 0:
+            git(work, "tag", "-a", "-m", "v1.0", "v1.0")
+    git(work, "push", "-q", "--tags", str(bare), "master")
+    git(bare, "update-server-info")
+
+def add_srcinfo(name, line):
+    path = ROOT / "work" / name / ".SRCINFO"
+    path.write_text(path.read_text().replace("\n\npkgname", f"\n\t{line}\n\npkgname"))
+    push_path(name, ".SRCINFO")
+
 def set_field(name, field, value):
     """Changes what the RPC says about a published package."""
     catalog = json.loads(CATALOG.read_text())
@@ -293,6 +323,12 @@ if __name__ == "__main__":
         bump(*args)
     elif command == "add-file":
         add_file(*args)
+    elif command == "remove-file":
+        remove_file(*args)
+    elif command == "upstream":
+        upstream(*args)
+    elif command == "srcinfo":
+        add_srcinfo(*args)
     elif command == "add-link":
         add_link(*args)
     elif command == "split":

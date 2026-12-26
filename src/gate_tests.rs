@@ -81,6 +81,7 @@ impl Run {
             "{0}/pkg-1-1-any.tar\n{0}/pkg-debug-1-1-any.tar\n",
             home.path().display()
         );
+        let package_dir = home.path().to_path_buf();
         Self {
             home,
             state,
@@ -90,6 +91,7 @@ impl Run {
             terminal: FakeTerminal::default(),
             makepkg: FakeMakepkg {
                 listing: listing.into_bytes(),
+                package_dir,
                 ..FakeMakepkg::default()
             },
             records: FakeRecords::default(),
@@ -298,6 +300,71 @@ fn broken_session_state_rejects() {
     fs::remove_dir_all(run.state.path().join("decisions")).expect("break");
     assert_eq!(run.call(VERIFY), 1);
     assert!(run.makepkg.calls.is_empty());
+}
+
+#[test]
+fn a_listed_file_outside_the_package_directory_rejects() {
+    let mut run = Run::new(None, None);
+    run.makepkg.package_dir = run.home.path().join("elsewhere");
+    assert_eq!(run.call(LIST), 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(run.skips(), 1);
+}
+
+#[test]
+fn a_linked_archive_or_signature_rejects_and_leaves_the_clone() {
+    for name in ["pkg-1-1-any.tar", "pkg-1-1-any.tar.sig"] {
+        let mut run = Run::new(None, None);
+        let clone = run.home.path().join("pkg");
+        run.makepkg.package_dir.clone_from(&clone);
+        let listing = format!("{}\n", clone.join("pkg-1-1-any.tar").display());
+        run.makepkg.listing = listing.into_bytes();
+        std::os::unix::fs::symlink("/etc/passwd", clone.join(name)).expect("link");
+        assert_eq!(run.call(LIST), 1, "{name}");
+        assert!(fs::symlink_metadata(clone.join(name)).is_err(), "{name}");
+        assert_eq!(run.archive.runs.get(), 0);
+    }
+}
+
+#[test]
+fn an_archive_with_a_second_name_rejects() {
+    let mut run = Run::new(None, None);
+    run.built();
+    let archive = run.home.path().join("pkg-1-1-any.tar");
+    fs::hard_link(&archive, run.home.path().join("other")).expect("link");
+    assert_eq!(run.call(LIST), 1);
+    assert_eq!(run.archive.runs.get(), 0);
+}
+
+#[test]
+fn what_a_build_made_is_published_before_it_is_inspected() {
+    let mut run = Run::new(None, None);
+    assert_eq!(run.call(LIST), 0);
+    assert!(run.makepkg.published.is_empty());
+    run.built();
+    assert_eq!(run.call(BUILD), 0);
+    assert_eq!(run.makepkg.published.len(), 2);
+}
+
+#[test]
+fn an_archive_swapped_by_a_later_call_is_inspected_again() {
+    let mut run = Run::new(None, None);
+    assert_eq!(run.call(LIST), 0);
+    run.built();
+    assert_eq!((run.call(BUILD), run.call(PREPARE)), (0, 0));
+    assert_eq!(run.archive.runs.get(), 2);
+}
+
+#[test]
+fn a_failed_build_names_the_isolation() {
+    let mut run = Run::new(None, None);
+    run.makepkg.status = 4;
+    run.call(VERIFY);
+    assert!(run.terminal.told.join("\n").contains("ran isolated"));
+    let mut stopped = Run::new(None, None);
+    stopped.makepkg.status = 130;
+    stopped.call(VERIFY);
+    assert!(stopped.terminal.told.is_empty());
 }
 
 #[test]

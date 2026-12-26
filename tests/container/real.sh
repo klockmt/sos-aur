@@ -19,6 +19,7 @@ use_shim() {
 
 expect_no_session() {
     ! compgen -G '/tmp/sos-aur-*' >/dev/null || fail "session directory left behind"
+    ! compgen -G '/var/tmp/sos-aur-*' >/dev/null || fail "build directory left behind"
 }
 
 expect_checks() {

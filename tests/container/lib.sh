@@ -50,7 +50,8 @@ expect_calls() {
 
 run_paru() {
     status=0
-    paru "${paru_flags[@]}" "$@" >"$markers/output" 2>&1 || status=$?
+    # Recipe code must not be able to make paru wait for ever.
+    timeout 300 paru "${paru_flags[@]}" "$@" >"$markers/output" 2>&1 || status=$?
     sed 's/^/  | /' "$markers/output"
     echo "  paru exit status: $status"
 }

@@ -70,6 +70,13 @@ pub fn sources(srcinfo: &str) -> impl Iterator<Item = &str> {
         .map(|(_, value)| value)
 }
 
+/// The signing keys the recipe accepts.
+pub fn valid_pgp_keys(srcinfo: &str) -> impl Iterator<Item = &str> {
+    values(srcinfo)
+        .filter(|(key, _)| *key == "validpgpkeys")
+        .map(|(_, value)| value)
+}
+
 pub fn package_names(srcinfo: &str) -> impl Iterator<Item = &str> {
     values(srcinfo)
         .filter(|(key, _)| *key == "pkgname")

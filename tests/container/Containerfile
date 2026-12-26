@@ -1,5 +1,5 @@
 FROM docker.io/library/archlinux AS base
-RUN pacman -Syu --noconfirm --needed base-devel git python \
+RUN pacman -Syu --noconfirm --needed base-devel git python bubblewrap \
     && useradd -m builder \
     && echo 'builder ALL=(ALL:ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
 

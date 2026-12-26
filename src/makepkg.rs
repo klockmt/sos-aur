@@ -1,42 +1,94 @@
-//! The real makepkg, the one plain paru would have run.
+//! The real makepkg, run inside the build isolation.
 
 use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitStatus, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 
-use crate::session;
+use crate::isolation::{Host, Request, Sandbox, Shared};
+use crate::runner::Runner;
+use crate::session::Session;
 
 pub trait Makepkg {
-    /// Runs with the terminal's streams and returns the exit status.
+    /// Runs with the output going to ours and returns the exit status.
     fn run(&mut self, args: &[OsString]) -> io::Result<i32>;
 
     /// Like `run`, but keeps stdout.
     fn capture(&mut self, args: &[OsString]) -> io::Result<(i32, Vec<u8>)>;
+
+    /// The directory the archives of the last call go to.
+    fn package_dir(&mut self) -> io::Result<PathBuf>;
+
+    /// Puts what the last call built for `listed` where paru reads it.
+    fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()>;
 }
 
-pub struct SystemMakepkg;
+pub struct SystemMakepkg<'a> {
+    session: &'a Session,
+    clone: &'a Path,
+    runner: &'a dyn Runner,
+    /// The shared directories of the last call.
+    shared: Option<Shared>,
+}
 
-impl SystemMakepkg {
-    fn command(args: &[OsString]) -> Command {
-        let mut command = Command::new("makepkg");
-        // Recipe code has no business knowing where the decisions are kept.
-        command.args(args).env_remove(session::VARIABLE);
-        // Lets a test PKGBUILD tell whether it was loaded through the gate.
-        #[cfg(feature = "test-checks")]
-        command.env("SOSAUR_GATE", "1");
-        command
+impl<'a> SystemMakepkg<'a> {
+    /// ```no_run
+    /// use sos_aur::{makepkg::SystemMakepkg, runner::SystemRunner, session::Session};
+    /// let session = Session::open("/run/user/1000/sos-aur-x".as_ref())?;
+    /// let runner = SystemRunner::from_env();
+    /// let makepkg = SystemMakepkg::new(&session, "/clone/pkg".as_ref(), &runner);
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn new(session: &'a Session, clone: &'a Path, runner: &'a dyn Runner) -> Self {
+        Self {
+            session,
+            clone,
+            runner,
+            shared: None,
+        }
+    }
+
+    fn sandbox(&mut self, args: &[OsString]) -> io::Result<Sandbox> {
+        let scratch = self.session.scratch()?;
+        let keys = self.session.keys(self.clone)?;
+        let digests = self.session.digests(self.clone)?;
+        let files = digests.map(|digests| digests.files).unwrap_or_default();
+        let recipe: Vec<String> = files.into_iter().map(|(name, _)| name).collect();
+        let request = Request {
+            clone: self.clone,
+            args,
+            scratch: &scratch,
+            keys: &keys,
+            recipe: &recipe,
+        };
+        let sandbox = Sandbox::prepare(&request, &Host::from_env()?, self.runner)?;
+        self.shared = Some(sandbox.shared.clone());
+        Ok(sandbox)
+    }
+
+    fn shared(&self) -> io::Result<&Shared> {
+        let missing = || io::Error::other("no makepkg call was made yet");
+        self.shared.as_ref().ok_or_else(missing)
     }
 }
 
-impl Makepkg for SystemMakepkg {
+impl Makepkg for SystemMakepkg<'_> {
     fn run(&mut self, args: &[OsString]) -> io::Result<i32> {
-        Ok(exit_code(Self::command(args).status()?))
+        self.sandbox(args)?.run(args)
     }
 
     fn capture(&mut self, args: &[OsString]) -> io::Result<(i32, Vec<u8>)> {
-        let output = Self::command(args).stderr(Stdio::inherit()).output()?;
-        Ok((exit_code(output.status), output.stdout))
+        self.sandbox(args)?.capture(args)
+    }
+
+    fn package_dir(&mut self) -> io::Result<PathBuf> {
+        Ok(self.shared()?.package_dir.clone())
+    }
+
+    fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()> {
+        let declared = self.session.names(self.clone)?;
+        self.shared()?.publish(listed, &declared)
     }
 }
 
@@ -55,14 +107,5 @@ mod tests {
     fn exit_codes_follow_the_shell_convention() {
         assert_eq!(exit_code(ExitStatus::from_raw(3 << 8)), 3);
         assert_eq!(exit_code(ExitStatus::from_raw(2)), 130);
-    }
-
-    #[test]
-    fn the_session_is_hidden_from_makepkg() {
-        let command = SystemMakepkg::command(&["-o".into()]);
-        let hidden = command
-            .get_envs()
-            .any(|(name, value)| name == session::VARIABLE && value.is_none());
-        assert!(hidden);
     }
 }
