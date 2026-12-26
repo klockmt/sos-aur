@@ -30,10 +30,20 @@ pub trait RecipeCheck {
     fn check(&self, recipe: &Recipe<'_>) -> Result<Report, CheckError>;
 }
 
+/// The archives of one package base, about to be installed.
+#[derive(Debug, Clone, Copy)]
+pub struct Built<'a> {
+    pub package_base: &'a str,
+    /// The names `.SRCINFO` declared before any recipe code ran; empty without
+    /// one.
+    pub declared: &'a [String],
+    pub archives: &'a [PathBuf],
+}
+
 /// Runs on built archives, before paru installs them.
 pub trait ArchiveCheck {
     fn name(&self) -> &'static str;
-    fn check(&self, archives: &[PathBuf]) -> Result<Report, CheckError>;
+    fn check(&self, built: &Built<'_>) -> Result<Report, CheckError>;
 }
 
 /// Every check the gate runs.
@@ -52,11 +62,11 @@ impl Checks {
         )
     }
 
-    pub fn archive_report(&self, archives: &[PathBuf]) -> Report {
+    pub fn archive_report(&self, built: &Built<'_>) -> Report {
         collect(
             self.archive
                 .iter()
-                .map(|check| (check.name(), check.check(archives))),
+                .map(|check| (check.name(), check.check(built))),
         )
     }
 }
@@ -106,7 +116,7 @@ mod tests {
         fn name(&self) -> &'static str {
             "fake"
         }
-        fn check(&self, _archives: &[PathBuf]) -> Result<Report, CheckError> {
+        fn check(&self, _built: &Built<'_>) -> Result<Report, CheckError> {
             self.0.clone()
         }
     }
@@ -149,7 +159,11 @@ mod tests {
                 Box::new(FakeCheck(Ok(dangerous))),
             ],
         };
-        let report = checks.archive_report(&[]);
+        let report = checks.archive_report(&Built {
+            package_base: "base",
+            declared: &[],
+            archives: &[],
+        });
         assert_eq!(report.verdict(), Verdict::Dangerous);
         assert_eq!(report.findings.len(), 2);
     }

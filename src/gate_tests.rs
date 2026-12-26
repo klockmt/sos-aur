@@ -3,7 +3,7 @@ use std::fs;
 use std::rc::Rc;
 
 use super::*;
-use crate::checks::{ArchiveCheck, CheckError, RecipeCheck};
+use crate::checks::{ArchiveCheck, Built, CheckError, RecipeCheck};
 use crate::private_dir::PrivateDir;
 use crate::test_fakes::{FakeMakepkg, FakeRecords, FakeRunner, FakeTerminal, report};
 use crate::verdict::Severity;
@@ -49,7 +49,7 @@ impl ArchiveCheck for FakeCheck {
     fn name(&self) -> &'static str {
         "fake"
     }
-    fn check(&self, _archives: &[PathBuf]) -> Result<Report, CheckError> {
+    fn check(&self, _built: &Built<'_>) -> Result<Report, CheckError> {
         self.answer()
     }
 }

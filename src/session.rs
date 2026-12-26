@@ -41,6 +41,7 @@ impl Session {
         fs::create_dir(root.join("listings"))?;
         fs::create_dir(root.join("maintainers"))?;
         fs::create_dir(root.join("digests"))?;
+        fs::create_dir(root.join("names"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -104,6 +105,16 @@ impl Session {
             exact: exact.into(),
             answer: answer.into(),
         }))
+    }
+
+    /// The package names `.SRCINFO` declared before any recipe code ran.
+    pub fn record_names(&self, clone_dir: &Path, names: &[String]) -> io::Result<()> {
+        fs::write(self.record("names", clone_dir)?, names.join("\n"))
+    }
+
+    pub fn names(&self, clone_dir: &Path) -> io::Result<Vec<String>> {
+        let stored = self.text("names", clone_dir)?.unwrap_or_default();
+        Ok(stored.lines().map(String::from).collect())
     }
 
     fn text(&self, kind: &str, clone_dir: &Path) -> io::Result<Option<String>> {

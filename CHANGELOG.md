@@ -55,6 +55,11 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A reader for built archives that writes nothing out: libarchive unpacks the
   compression, a strict tar walk accepts only what makepkg writes, and
   `bsdtar -t` must list the same names. Anything else is refused.
+- Every built archive is checked before paru installs it, and a finding names
+  the package it is in. One that makepkg could not have written (unsafe or
+  repeated names, devices, data past the end, a false extension) is dangerous;
+  one that cannot be read is suspicious and not remembered. So are a package
+  name the recipe does not declare and a claim on a system package.
 
 ### Security
 

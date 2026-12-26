@@ -6,6 +6,7 @@ pub mod archive;
 pub mod aur_info;
 pub mod aur_rpc;
 pub mod aur_urls;
+pub mod built;
 pub mod builtin;
 pub mod check_command;
 pub mod checks;

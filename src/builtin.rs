@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::aur_info::AurInfo;
 use crate::aur_rpc::AurRpc;
+use crate::built::BuiltArchives;
 use crate::checks::Checks;
 use crate::runner::{Runner, SystemRunner};
 use crate::srcinfo::SrcinfoName;
@@ -52,7 +53,7 @@ pub fn checks(outside: &Outside) -> Checks {
     #[allow(unused_mut, clippy::let_and_return)]
     let mut checks = Checks {
         recipe: vec![Box::new(SrcinfoName), Box::new(traur), Box::new(aur)],
-        archive: Vec::new(),
+        archive: vec![Box::new(BuiltArchives::new(outside.runner.clone()))],
     };
     #[cfg(feature = "test-checks")]
     crate::test_checks::add(&mut checks);
@@ -76,5 +77,6 @@ mod tests {
         });
         let names: Vec<_> = checks.recipe.iter().map(|check| check.name()).collect();
         assert_eq!(names[..3], ["package name", "traur", "AUR information"]);
+        assert_eq!(checks.archive[0].name(), "built archive");
     }
 }

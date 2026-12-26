@@ -236,6 +236,8 @@ source /tests/real.sh
 source /tests/recipe.sh
 # shellcheck source=tests/container/unread.sh
 source /tests/unread.sh
+# shellcheck source=tests/container/archive.sh
+source /tests/archive.sh
 
 setup >/dev/null || exit 2
 "$@"

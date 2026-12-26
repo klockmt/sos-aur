@@ -29,6 +29,7 @@ readonly scenarios=(
     real_media_polyglot real_srcinfo_payload
     real_severity_by_kind real_undecodable_script
     real_answer_across_updates real_answer_after_a_download
+    real_archive_hostile
 )
 
 run() {

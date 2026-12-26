@@ -23,8 +23,9 @@ use tar::{Limits, Member};
 
 /// Unpacking several GiB takes a while on a slow machine.
 const TIMEOUT: Duration = Duration::from_secs(900);
-/// The longest text a check reads; a script or unit is a few KiB.
-pub const MAX_TEXT: u64 = 256 << 10;
+/// The longest text a check reads; translated polkit policies reach hundreds
+/// of KiB.
+pub const MAX_TEXT: u64 = 4 << 20;
 /// All the text held for one archive.
 const MAX_TEXTS: u64 = 64 << 20;
 
@@ -53,6 +54,8 @@ pub struct Entry {
     pub path: String,
     pub kind: Kind,
     pub link: String,
+    /// The link target as stored.
+    pub link_raw: Vec<u8>,
     pub mode: u32,
     pub uid: u64,
     pub gid: u64,
@@ -102,17 +105,11 @@ fn walk(
     entries: &mut Vec<Entry>,
 ) -> Result<(), Failure> {
     let mut walked = Ok(());
-    let mut texts = 0;
     let unpacked = runner.stream(&call("bsdcat", &[path.as_os_str()]), &mut |stream| {
-        walked = tar::walk(stream, Limits::default(), &mut |member, content| {
-            entries.push(entry(member, content, wanted, &mut texts)?);
-            Ok(())
-        });
-        match walked {
-            Ok(()) => Ok(()),
-            // Ends the program: nothing more of it is wanted.
-            Err(_) => Err(io::Error::other("stopped")),
-        }
+        walked = collect(stream, wanted, entries);
+        // An error ends the program: nothing more of it is wanted.
+        let stopped = walked.as_ref().map_err(|_| io::Error::other("stopped"));
+        stopped.map(|_| ())
     });
     walked?;
     let output = unpacked.map_err(Failure::Unchecked)?;
@@ -121,6 +118,18 @@ fn walk(
         return Err(Failure::Malformed(format!("bsdcat: {}", why.trim())));
     }
     Ok(())
+}
+
+fn collect(
+    stream: &mut dyn Read,
+    wanted: &Wanted<'_>,
+    entries: &mut Vec<Entry>,
+) -> Result<(), Failure> {
+    let mut texts = 0;
+    tar::walk(stream, Limits::default(), &mut |member, content| {
+        entries.push(entry(member, content, wanted, &mut texts)?);
+        Ok(())
+    })
 }
 
 /// gzip, bzip2 and lz4 ignore junk after their stream inside libarchive, and
@@ -160,33 +169,40 @@ fn entry(
     wanted: &Wanted<'_>,
     texts: &mut u64,
 ) -> io::Result<Entry> {
-    let trimmed = member.name.strip_suffix(b"/").unwrap_or(&member.name);
-    let path = shown(trimmed);
-    let is_file = member.kind == Kind::File;
-    let keep = is_file && member.size <= MAX_TEXT && wanted(&path);
-    if keep {
-        *texts += member.size;
-        if *texts > MAX_TEXTS {
-            return Err(io::Error::other("over the limit on text held in memory"));
-        }
+    let path = shown(member.name.strip_suffix(b"/").unwrap_or(&member.name));
+    let mut entry = described(member, path);
+    if entry.kind == Kind::File {
+        let keep = entry.size <= MAX_TEXT && wanted(&entry.path);
+        hold(texts, if keep { entry.size } else { 0 })?;
+        (entry.hash, entry.text) = hashed(content, keep)?;
     }
-    let (hash, text) = match is_file {
-        true => hashed(content, keep)?,
-        false => (String::new(), None),
-    };
-    Ok(Entry {
+    Ok(entry)
+}
+
+/// The member before its content is read.
+fn described(member: Member, path: String) -> Entry {
+    Entry {
         path,
+        link: shown(&member.link),
+        link_raw: member.link,
         raw: member.name,
         kind: member.kind,
-        link: shown(&member.link),
         mode: member.mode,
         uid: member.uid,
         gid: member.gid,
         xattrs: member.xattrs,
         size: member.size,
-        hash,
-        text,
-    })
+        hash: String::new(),
+        text: None,
+    }
+}
+
+fn hold(texts: &mut u64, more: u64) -> io::Result<()> {
+    *texts += more;
+    if *texts > MAX_TEXTS {
+        return Err(io::Error::other("over the limit on text held in memory"));
+    }
+    Ok(())
 }
 
 fn hashed(content: &mut dyn Read, keep: bool) -> io::Result<(String, Option<Vec<u8>>)> {

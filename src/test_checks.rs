@@ -8,9 +8,8 @@
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
 
-use crate::checks::{ArchiveCheck, CheckError, Checks, Recipe, RecipeCheck};
+use crate::checks::{ArchiveCheck, Built, CheckError, Checks, Recipe, RecipeCheck};
 use crate::listing::package_name;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
@@ -36,7 +35,8 @@ impl ArchiveCheck for Forced {
         "forced"
     }
 
-    fn check(&self, archives: &[PathBuf]) -> Result<Report, CheckError> {
+    fn check(&self, built: &Built<'_>) -> Result<Report, CheckError> {
+        let archives = built.archives;
         let base = archives
             .first()
             .and_then(|path| package_name(path))

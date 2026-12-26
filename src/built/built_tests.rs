@@ -1,0 +1,116 @@
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+use super::*;
+use crate::archive::fixture::{Member, tar};
+use crate::private_dir::PrivateDir;
+use crate::runner::Output;
+use crate::test_fakes::FakeRunner;
+use crate::verdict::Verdict;
+
+/// Archives on disk, and the replies bsdcat and bsdtar give for each.
+struct Fixtures {
+    dir: PrivateDir,
+    paths: Vec<PathBuf>,
+    replies: Vec<Result<Output, String>>,
+}
+
+fn reply(stdout: Vec<u8>) -> Result<Output, String> {
+    Ok(Output {
+        status: 0,
+        stdout,
+        stderr: Vec::new(),
+    })
+}
+
+impl Fixtures {
+    fn new() -> Self {
+        Self {
+            dir: PrivateDir::create(&env::temp_dir()).expect("dir"),
+            paths: Vec::new(),
+            replies: Vec::new(),
+        }
+    }
+
+    fn package(mut self, name: &str, mut members: Vec<Member>) -> Self {
+        let info = format!("pkgname = {name}\n");
+        members.insert(0, Member::file(".PKGINFO", info.as_bytes()));
+        let names: String = members
+            .iter()
+            .map(|member| format!("{}\n", String::from_utf8_lossy(&member.name)))
+            .collect();
+        let path = self.dir.path().join(format!("{name}-1-1-any.pkg.tar"));
+        fs::write(&path, tar(&members)).expect("write");
+        self.paths.push(path);
+        self.replies.push(reply(tar(&members)));
+        self.replies.push(reply(names.into_bytes()));
+        self
+    }
+
+    fn check(self) -> Report {
+        let runner: Rc<dyn Runner> = Rc::new(FakeRunner::replying(self.replies));
+        let checks = BuiltArchives::new(runner);
+        let built = Built {
+            package_base: "base",
+            declared: &[],
+            archives: &self.paths,
+        };
+        checks.check(&built).expect("report")
+    }
+}
+
+#[test]
+fn a_package_with_nothing_of_note_is_clean() {
+    let members = vec![Member::dir("usr/"), Member::file("usr/bin/a", b"x")];
+    let report = Fixtures::new().package("good", members).check();
+    assert_eq!(report, Report::default());
+}
+
+#[test]
+fn every_archive_of_a_split_package_is_checked_and_named() {
+    let report = Fixtures::new()
+        .package("one", vec![Member::file("usr/bin/a", b"x")])
+        .package(
+            "two",
+            vec![Member::file("usr/a", b"1"), Member::file("usr/a", b"2")],
+        )
+        .check();
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(
+        report.findings[0].message,
+        "two: is not an archive makepkg writes: stored twice: usr/a"
+    );
+}
+
+#[test]
+fn a_malformed_archive_is_dangerous_and_bound_to_its_digest() {
+    let members = vec![Member::file("usr/a", b"1"), Member::file("usr/a", b"2")];
+    let report = Fixtures::new().package("bad", members).check();
+    assert_eq!(report.verdict(), Verdict::Dangerous);
+    let finding = &report.findings[0];
+    assert_eq!(finding.id, "archive-malformed");
+    let detail = finding.detail.as_deref().expect("detail");
+    assert!(
+        detail.contains("stored twice: usr/a; archive sha256 "),
+        "{detail}"
+    );
+}
+
+#[test]
+fn an_archive_that_cannot_be_read_is_not_remembered() {
+    let mut built = Fixtures::new().package("bad", Vec::new());
+    built.replies = vec![Err("bsdcat is not installed (not in PATH)".into())];
+    let report = built.check();
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].id, "archive-unread");
+    assert!(!report.findings[0].rememberable);
+}
+
+#[test]
+fn keeps_the_text_of_the_files_that_are_judged_by_it() {
+    assert!(wanted(".PKGINFO"));
+    for path in [".BUILDINFO", "usr/bin/a"] {
+        assert!(!wanted(path), "{path}");
+    }
+}

@@ -168,12 +168,23 @@ fn member(header: &Header<'_>, pax: Pax) -> Result<Member, String> {
     let name = pax.path.unwrap_or_else(|| header.name());
     let link = pax.linkpath.unwrap_or_else(|| header.link().to_vec());
     let kind = kind(header.typeflag(), &name)?;
-    let size = match pax.size {
-        Some(size) => size,
-        None => header.size()?,
-    };
+    let size = pax.size.map_or_else(|| header.size(), Ok)?;
+    sound(kind, size, &name, &link)?;
+    Ok(Member {
+        name,
+        kind,
+        link,
+        mode: header.mode()?,
+        uid: pax.uid.map_or_else(|| header.uid(), Ok)?,
+        gid: pax.gid.map_or_else(|| header.gid(), Ok)?,
+        xattrs: pax.xattrs,
+        size,
+    })
+}
+
+fn sound(kind: Kind, size: u64, name: &[u8], link: &[u8]) -> Result<(), String> {
     if kind != Kind::File && size != 0 {
-        let name = String::from_utf8_lossy(&name);
+        let name = String::from_utf8_lossy(name);
         return Err(format!(
             "{name:?} has {size} bytes of data but is not a file"
         ));
@@ -181,22 +192,7 @@ fn member(header: &Header<'_>, pax: Pax) -> Result<Member, String> {
     if name.contains(&0) || link.contains(&0) || name.is_empty() {
         return Err("a member has an empty name or a NUL in it".into());
     }
-    Ok(Member {
-        name,
-        kind,
-        link,
-        mode: header.mode()?,
-        uid: match pax.uid {
-            Some(uid) => uid,
-            None => header.uid()?,
-        },
-        gid: match pax.gid {
-            Some(gid) => gid,
-            None => header.gid()?,
-        },
-        xattrs: pax.xattrs,
-        size,
-    })
+    Ok(())
 }
 
 /// pacman would create a device node or a FIFO as readily as a file.

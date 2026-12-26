@@ -57,26 +57,32 @@ fn unescaped(line: &[u8]) -> Option<Vec<u8>> {
             name.push(first);
             continue;
         }
-        let (&code, tail) = rest.split_first()?;
+        let (byte, tail) = escape(rest)?;
+        name.push(byte);
         rest = tail;
-        name.push(match code {
-            b'\\' => b'\\',
-            b'a' => 7,
-            b'b' => 8,
-            b'f' => 12,
-            b'n' => b'\n',
-            b'r' => b'\r',
-            b't' => b'\t',
-            b'v' => 11,
-            b'0'..=b'3' => {
-                let digits = std::str::from_utf8(rest.get(..2)?).ok()?;
-                rest = &rest[2..];
-                u8::from_str_radix(&format!("{}{digits}", char::from(code)), 8).ok()?
-            }
-            _ => return None,
-        });
     }
     Some(name)
+}
+
+/// The byte written after a backslash, and what follows it.
+fn escape(text: &[u8]) -> Option<(u8, &[u8])> {
+    const LETTERS: &[(u8, u8)] = &[
+        (b'\\', b'\\'),
+        (b'a', 7),
+        (b'b', 8),
+        (b'f', 12),
+        (b'n', b'\n'),
+        (b'r', b'\r'),
+        (b't', b'\t'),
+        (b'v', 11),
+    ];
+    let (&code, rest) = text.split_first()?;
+    if let Some((_, byte)) = LETTERS.iter().find(|(letter, _)| *letter == code) {
+        return Some((*byte, rest));
+    }
+    let digits = std::str::from_utf8(text.get(..3)?).ok()?;
+    let byte = u8::from_str_radix(digits, 8).ok()?;
+    Some((byte, &text[3..]))
 }
 
 #[cfg(test)]

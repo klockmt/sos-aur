@@ -56,8 +56,7 @@ impl Member {
         let put = |block: &mut [u8], at: usize, bytes: &[u8]| {
             block[at..at + bytes.len()].copy_from_slice(bytes);
         };
-        let name = &self.name[..self.name.len().min(100)];
-        put(&mut block, 0, name);
+        put(&mut block, 0, clipped(&self.name));
         put(&mut block, 100, format!("{:06o} \0", self.mode).as_bytes());
         put(&mut block, 108, &number(self.uid));
         put(&mut block, 116, &number(self.gid));
@@ -67,7 +66,7 @@ impl Member {
             format!("{:011o} ", self.data.len()).as_bytes(),
         );
         block[156] = self.typeflag;
-        put(&mut block, 157, &self.link[..self.link.len().min(100)]);
+        put(&mut block, 157, clipped(&self.link));
         put(&mut block, 257, b"ustar\x0000");
         block[148..156].fill(b' ');
         let sum: u64 = block.iter().map(|byte| u64::from(*byte)).sum();
@@ -75,17 +74,22 @@ impl Member {
         block
     }
 
-    /// The pax header if needed, the header and the padded data.
-    pub fn bytes(&self) -> Vec<u8> {
+    fn records(&self) -> Vec<u8> {
         let mut records = Vec::new();
-        for (long, key, value) in [(100, "path", &self.name), (100, "linkpath", &self.link)] {
-            if value.len() > long {
+        for (key, value) in [("path", &self.name), ("linkpath", &self.link)] {
+            if value.len() > 100 {
                 records.extend(pax_record(key, value));
             }
         }
         for (key, value) in &self.pax {
             records.extend(pax_record(key, value));
         }
+        records
+    }
+
+    /// The pax header if needed, the header and the padded data.
+    pub fn bytes(&self) -> Vec<u8> {
+        let records = self.records();
         let mut bytes = Vec::new();
         if !records.is_empty() {
             let pax = Member {
@@ -99,6 +103,11 @@ impl Member {
         bytes.extend(padded(&self.data));
         bytes
     }
+}
+
+/// What fits in a ustar name field.
+fn clipped(name: &[u8]) -> &[u8] {
+    &name[..name.len().min(100)]
 }
 
 fn number(value: u64) -> Vec<u8> {

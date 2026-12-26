@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::approval::{self, Memory};
-use crate::checks::{Checks, Recipe};
+use crate::checks::{Built, Checks, Recipe};
 use crate::digest::recipe_digests;
 use crate::judge::{Admitted, judge};
 use crate::listing;
@@ -15,6 +15,7 @@ use crate::makepkg::Makepkg;
 use crate::runner::Runner;
 use crate::sanitize::printable;
 use crate::session::{Decision, Session};
+use crate::srcinfo;
 use crate::store::Records;
 use crate::terminal::Terminal;
 use crate::verdict::{Report, Verdict};
@@ -73,6 +74,7 @@ impl Gate<'_> {
             return Ok(decision == Decision::Approved);
         }
         self.take_digests(package)?;
+        self.take_names(package)?;
         let report = self.checks.recipe_report(&Recipe {
             clone_dir: package.dir,
             package_base: package.base,
@@ -95,6 +97,17 @@ impl Gate<'_> {
                 Ok(())
             }
         }
+    }
+
+    /// Also before any recipe code runs, which could rewrite `.SRCINFO`. One
+    /// that cannot be read is already reported by the package name check.
+    fn take_names(&mut self, package: &Package<'_>) -> io::Result<()> {
+        let text = srcinfo::read(package.dir)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let names: Vec<String> = srcinfo::package_names(&text).map(String::from).collect();
+        self.session.record_names(package.dir, &names)
     }
 
     /// Judges what was not accepted before, and keeps what the outcome says to.
@@ -216,7 +229,12 @@ impl Gate<'_> {
         if archives.is_empty() {
             return Ok(true);
         }
-        let report = self.checks.archive_report(archives);
+        let declared = self.session.names(package.dir)?;
+        let report = self.checks.archive_report(&Built {
+            package_base: package.base,
+            declared: &declared,
+            archives,
+        });
         let admitted = self.settle(package, report)?;
         if admitted {
             self.remember_admission(package)?;
