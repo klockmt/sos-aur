@@ -143,10 +143,19 @@ Otherwise that code could read the user's files and get past the archive checks.
 - Compiled programs are not analyzed.
 
 **After the install**
-Compare snapshots taken before and after: enabled services (system and user),
-cron, autostart, pacman hooks, `ld.so.preload`, users, sudoers, authorized SSH
-keys, shell startup files. Report only, with how to undo; name the snap-pac
-snapshot when one exists. What needs root to read is reported as "not checked".
+Compare snapshots taken before and after: the places that can run code or grant
+access at a later boot, login, transaction or command (list in
+`src/after/places.rs`), users, group members and SSH keys. Report only, with how
+to look and how to undo; name the snap-pac snapshot when one exists.
+- "Before" is taken just before the first AUR install and kept in the shim's
+  memory. Once pacman has done anything it is not taken again, so an install
+  script cannot replace it.
+- The report says what differs, never who did it. A change is left out only when
+  pacman's records show that a package installed in the run shipped exactly that.
+- What needs root to read is named in one line: for a file, only whether it
+  changed; for a directory, only what was added or removed directly in it.
+- Contents are never kept or shown, only their hash. Without a "before" the
+  output says that nothing was compared.
 
 ## Commands
 
@@ -193,6 +202,11 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   It stays enabled on purpose: it also covers `pacman -U` and `/usr/bin/paru`,
   which we do not see. sos-aur never changes it, and the output of
   `sos-aur allow` says that `traur allow` may be needed too.
+- The comparison after the install does not see: a file edited in place in a
+  directory only root can list (`/etc/sudoers.d`, `/root`, polkit's `rules.d`);
+  `/opt`, `/boot`, other users' homes and setuid files outside the program
+  directories; what happens after paru ends. Code running as root can forge
+  pacman's records or stop the report.
 - `/usr/bin/paru` called directly and `paru -U` on an existing archive are not
   checked.
 
