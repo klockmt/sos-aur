@@ -80,16 +80,27 @@ fn sort(root: &Path, files: &RecipeFiles) -> Sorted {
 fn place(sorted: &mut Sorted, path: &Path, shipped: bool, content: Content) {
     let name = path.display().to_string();
     let own = path == Path::new(OWN);
+    let exact_only = outside_answer(path, shipped);
     match content {
         Content::Text { text } if !own => {
             let shell = shell_file::is_shell(path, text.as_bytes());
-            sorted.add_text(path, text, shell);
+            sorted.add_text(TextFile {
+                path: path.into(),
+                text,
+                shell,
+                exact_only,
+            });
         }
         Content::Text { .. } | Content::ReadElsewhere => (),
         Content::Media { strings } => {
             sorted.media.push(name);
             // No shebang: the file starts as an image.
-            sorted.add_text(path, strings, shell_file::is_shell(path, b""));
+            sorted.add_text(TextFile {
+                path: path.into(),
+                text: strings,
+                shell: shell_file::is_shell(path, b""),
+                exact_only,
+            });
         }
         // Only a link leaving the recipe matters for traur's own file.
         Content::Unreadable {
@@ -102,18 +113,14 @@ fn place(sorted: &mut Sorted, path: &Path, shipped: bool, content: Content) {
             covered_by_digest,
         } => sorted
             .findings
-            .push(mark(unread(&name, &why, covered_by_digest), path)),
+            .push(mark(unread(&name, &why, covered_by_digest), exact_only)),
     }
 }
 
 impl Sorted {
-    fn add_text(&mut self, path: &Path, text: String, shell: bool) {
-        if !text.is_empty() {
-            self.texts.push(TextFile {
-                path: path.into(),
-                text,
-                shell,
-            });
+    fn add_text(&mut self, file: TextFile) {
+        if !file.text.is_empty() {
+            self.texts.push(file);
         }
     }
 }
@@ -130,14 +137,18 @@ fn scan_file(file: &TextFile, scan: &Scan<'_>) -> Result<Vec<Finding>, String> {
     let findings = scan(&dir)?.report.findings.into_iter();
     Ok(findings
         .map(|found| restore(cap(found, file.shell), &names, &file.path))
-        .map(|found| mark(found, &file.path))
+        .map(|found| mark(found, file.exact_only))
         .collect())
 }
 
-/// The answer digest leaves `.SRCINFO` out, so what is found in it must not be
-/// covered by that digest.
-fn mark(mut finding: Finding, path: &Path) -> Finding {
-    finding.exact_only = path == Path::new(".SRCINFO");
+/// What the answer digest leaves out must not be covered by it: `.SRCINFO` and
+/// whatever git does not track.
+fn outside_answer(path: &Path, shipped: bool) -> bool {
+    !shipped || path == Path::new(".SRCINFO")
+}
+
+fn mark(mut finding: Finding, exact_only: bool) -> Finding {
+    finding.exact_only = exact_only;
     finding
 }
 

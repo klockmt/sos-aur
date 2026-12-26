@@ -40,7 +40,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it does not know are suspicious; an update under 24 hours old is a note.
 - A yes is remembered for those findings while the recipe changes only its
   `pkgver`, `pkgrel`, checksums and `.SRCINFO`; any other change or finding asks
-  again. A failed check is never remembered. A dangerous
+  again. Files git does not track, such as an old download, do not count. A failed check is never remembered. A dangerous
   block records what was shown.
 - Container tests of the real program with paru; verdicts are forced only in a
   build with the `test-checks` feature.

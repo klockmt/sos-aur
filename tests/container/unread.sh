@@ -235,3 +235,22 @@ real_answer_across_updates() {
     # What the PKGBUILD itself now does is named, beside the accepted file.
     expect_output '[SA-SUDO-IN-BUILD]'
 }
+
+# paru keeps the last version's download in its clone, and the new .SRCINFO no
+# longer names it. That leftover is not part of the recipe.
+real_answer_after_a_download() {
+    use_shim "$tested"
+    use_real_traur
+    sudo rm /usr/share/libalpm/hooks/traur.hook
+    publish fetched 1
+    python "$here/aur.py" add-download fetched
+    payload fetched | add_file fetched notes.txt
+    on_terminal 'proceed with fetched? [y/N]=y' -- -S fetched
+    expect_version fetched 1-1
+    [[ -e $HOME/.cache/paru/clone/fetched/fetched-1.bin ]] || fail "no download"
+    python "$here/aur.py" bump fetched 2
+    without_terminal -Syu --noconfirm
+    expect_status 0
+    expect_version fetched 2-2
+    expect_output 'fetched: 3 finding(s) accepted before for this recipe'
+}

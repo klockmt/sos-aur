@@ -3,8 +3,9 @@
 //! rewrite the PKGBUILD.
 //!
 //! `exact` covers every byte and is what `allow` holds for. `answer` is what a
-//! yes holds for: the same without `.SRCINFO`, which is generated, and with the
-//! version and checksums in the PKGBUILD blanked.
+//! yes holds for: what git tracks, without `.SRCINFO`, which is generated, and
+//! with the version and checksums in the PKGBUILD blanked. Untracked files
+//! cannot come from an AUR push, and paru leaves old downloads among them.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -26,13 +27,14 @@ pub struct Digests {
 
 pub fn recipe_digests(dir: &Path, runner: &dyn Runner) -> Result<Digests, String> {
     let (mut exact, mut answer) = (Sha256::new(), Sha256::new());
-    for relative in recipe_files::list(dir, runner)?.all() {
+    let files = recipe_files::list(dir, runner)?;
+    for relative in files.all() {
         let path = dir.join(&relative);
         let failed = |error: io::Error| format!("{}: {error}", path.display());
         let (kind, content) = entry(&path).map_err(failed)?;
         let name = relative.as_os_str().as_bytes();
         add(&mut exact, name, kind, &content);
-        if relative != Path::new(".SRCINFO") {
+        if files.tracked.contains(&relative) && relative != Path::new(".SRCINFO") {
             let (kind, content) = answered(&path, &relative, kind, content).map_err(failed)?;
             add(&mut answer, name, kind, &content);
         }
@@ -163,6 +165,27 @@ mod tests {
             write(name, text);
             assert_ne!(digests(dir.path()).answer, old.answer, "{name}");
         }
+    }
+
+    /// paru keeps old downloads in the clone, and no AUR push can ship a file
+    /// that git does not track.
+    #[test]
+    fn an_answer_ignores_what_git_does_not_track() {
+        let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+        fs::create_dir(dir.path().join(".git")).expect("git");
+        let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).expect("write");
+        let digests = || {
+            let git = FakeRunner::answering(0, "PKGBUILD\0data\0");
+            recipe_digests(dir.path(), &git).expect("digest")
+        };
+        write("PKGBUILD", "pkgver=1\n");
+        write("data", "x");
+        let old = digests();
+        write("app-0.9.tar.gz", "old download");
+        assert_ne!(digests().exact, old.exact);
+        assert_eq!(digests().answer, old.answer);
+        write("data", "y");
+        assert_ne!(digests().answer, old.answer);
     }
 
     #[test]

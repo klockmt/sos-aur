@@ -6,6 +6,7 @@ fn file(path: &str, text: &str) -> TextFile {
         path: path.into(),
         text: text.into(),
         shell: false,
+        exact_only: false,
     }
 }
 

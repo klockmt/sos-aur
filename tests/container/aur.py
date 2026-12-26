@@ -8,6 +8,7 @@ aur.py add-source NAME
 aur.py scriptlet NAME LINE
 aur.py add-file NAME PATH      (content on stdin)
 aur.py add-link NAME PATH TARGET
+aur.py add-download NAME       (a source whose file name has the version)
 aur.py edit NAME OLD NEW       (in the PKGBUILD)
 aur.py bump NAME VERSION       (pkgver, and pkgrel becomes 2)
 aur.py serve
@@ -114,6 +115,20 @@ def add_source(name):
     git(bare, "update-server-info")
 
 
+def add_download(name):
+    """A source saved under a name with the version, as most -bin recipes do."""
+    url = f"http://127.0.0.1:{PORT}/data.bin"
+    (WWW / "data.bin").write_text("data\n")
+    srcinfo_file = ROOT / "work" / name / ".SRCINFO"
+    text = srcinfo_file.read_text()
+    version = text.split("pkgver = ")[1].split("\n")[0]
+    line = f"\n\tsource = {name}-{version}.bin::{url}\n\npkgname"
+    srcinfo_file.write_text(text.replace("\n\npkgname", line))
+    git(ROOT / "work" / name, "add", ".SRCINFO")
+    header = f'source=("$pkgname-$pkgver.bin::{url}")\nsha256sums=(SKIP)\n'
+    edit(name, "pkgrel=1\n", f"pkgrel=1\n{header}")
+
+
 def scriptlet(name, line):
     """Adds a command to what a published package runs on install."""
     work, bare = ROOT / "work" / name, WWW / f"{name}.git"
@@ -138,7 +153,8 @@ def bump(name, version):
     srcinfo_file = ROOT / "work" / name / ".SRCINFO"
     text = srcinfo_file.read_text().replace("pkgrel = 1\n", "pkgrel = 2\n")
     old = text.split("pkgver = ")[1].split("\n")[0]
-    srcinfo_file.write_text(text.replace(f"pkgver = {old}\n", f"pkgver = {version}\n"))
+    text = text.replace(f"pkgver = {old}\n", f"pkgver = {version}\n")
+    srcinfo_file.write_text(text.replace(f"{name}-{old}.bin", f"{name}-{version}.bin"))
     git(ROOT / "work" / name, "add", ".SRCINFO")
     edit(name, f"pkgver={old}\npkgrel=1\n", f"pkgver={version}\npkgrel=2\n")
     set_field(name, "Version", json.dumps(f"{version}-2"))
@@ -243,6 +259,8 @@ if __name__ == "__main__":
         publish(args[0], args[1], args[2:])
     elif command == "append":
         append(*args)
+    elif command == "add-download":
+        add_download(*args)
     elif command == "add-source":
         add_source(*args)
     elif command == "scriptlet":

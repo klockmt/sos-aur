@@ -22,6 +22,9 @@ pub struct TextFile {
     pub text: String,
     /// Whether a dangerous result stands.
     pub shell: bool,
+    /// The answer digest leaves this file out, so an answer about it holds for
+    /// the exact recipe only.
+    pub exact_only: bool,
 }
 
 /// How a copy is named, which is what picks traur's rules.

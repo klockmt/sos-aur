@@ -216,3 +216,17 @@ fn only_a_shell_file_stays_dangerous() {
         assert_eq!(report.findings[0].severity, expected, "{name}");
     }
 }
+
+/// The answer digest leaves these out, so it cannot cover what they hold.
+#[test]
+fn findings_outside_the_answer_digest_need_the_exact_recipe() {
+    let dir = recipe(&[("PKGBUILD", b"p"), ("extra", b"x")]);
+    fs::create_dir(dir.path().join(".git")).expect("git");
+    for (tracked, exact_only) in [("PKGBUILD\0extra\0", false), ("PKGBUILD\0", true)] {
+        let scan = FakeScan::new(vec![finding("P-X", Severity::Suspicious, "m", "x")]);
+        let git = FakeRunner::answering(0, tracked);
+        let report = extend(Scanned::default(), dir.path(), &git, &|at| scan.scan(at));
+        let found = report.expect("scan").findings;
+        assert_eq!(found[0].exact_only, exact_only, "{tracked:?}");
+    }
+}
