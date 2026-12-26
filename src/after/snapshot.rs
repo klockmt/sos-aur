@@ -56,10 +56,7 @@ impl Sources {
         // First, so that a transaction running meanwhile shows later.
         let marker = self.pacman.marker();
         let watched = self.layout.watched();
-        let mut walk = Walk::default();
-        for place in &watched {
-            walk.place(&place.path, place.depth, place.reading());
-        }
+        let mut walk = walked(&watched);
         let installed = self.pacman.installed()?;
         let wanted = walk.items.keys().cloned().collect();
         let owners = self.pacman.owners(&installed, &wanted)?;
@@ -110,6 +107,14 @@ impl Sources {
     }
 }
 
+fn walked(watched: &[Watched]) -> Walk {
+    let mut walk = Walk::default();
+    for place in watched {
+        walk.place(&place.path, place.depth, place.reading());
+    }
+    walk
+}
+
 /// An unreadable record is compared by its bytes, or by their absence.
 fn stored_at(path: &Path) -> Option<(String, Stored)> {
     let base = path.file_name()?.to_str()?.strip_suffix(".json")?;
@@ -117,8 +122,11 @@ fn stored_at(path: &Path) -> Option<(String, Stored)> {
     Some((base.into(), stored(&bytes)))
 }
 
+fn hashed(record: &Record) -> [u8; 32] {
+    Sha256::digest(record::to_json(record)).into()
+}
+
 fn stored(bytes: &[u8]) -> Stored {
-    let hash = |record: &Record| Sha256::digest(record::to_json(record)).into();
     let Ok(record) = record::from_json(bytes) else {
         let whole = Sha256::digest(bytes).into();
         return Stored {
@@ -127,13 +135,13 @@ fn stored(bytes: &[u8]) -> Stored {
         };
     };
     Stored {
-        grants: hash(&Record {
+        grants: hashed(&Record {
             answered: record.answered,
             answered_exact: record.answered_exact,
             allowed: record.allowed,
             ..Record::default()
         }),
-        trust: hash(&Record {
+        trust: hashed(&Record {
             maintainer: record.maintainer,
             origins: record.origins,
             ..Record::default()

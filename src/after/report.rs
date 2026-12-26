@@ -1,7 +1,6 @@
 //! The text shown after the run.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use super::advice::{Surroundings, shown};
 use super::finding::Finding;
@@ -82,22 +81,21 @@ impl Report<'_> {
 
     /// One line, whatever the system keeps from this user.
     fn sealed(&self) -> Option<String> {
-        let sealed: BTreeSet<&PathBuf> = self
-            .after
-            .items
-            .iter()
-            .filter(|(_, item)| {
-                matches!(item.kind, Kind::Closed(_) | Kind::File(Content::Sealed(_)))
-            })
-            .map(|(path, _)| path)
-            .collect();
-        let names: Vec<String> = sealed.iter().map(|path| shown(path)).collect();
-        (!names.is_empty()).then(|| {
-            format!(
-                "Not read without root, only whether they changed: {}.",
-                names.join(", ")
-            )
-        })
+        let named = |wanted: fn(&Kind) -> bool| {
+            let items = self.after.items.iter();
+            let names = items.filter(|(_, item)| wanted(&item.kind));
+            names.map(|(path, _)| shown(path)).collect::<Vec<_>>()
+        };
+        let files = named(|kind| matches!(kind, Kind::File(Content::Sealed(_))));
+        let dirs = named(|kind| matches!(kind, Kind::Closed(_)));
+        let files = (!files.is_empty())
+            .then(|| format!("{} (only whether they changed)", files.join(", ")));
+        let dirs = (!dirs.is_empty()).then(|| {
+            let dirs = dirs.join(", ");
+            format!("inside {dirs} (only files added or removed)")
+        });
+        let parts: Vec<String> = files.into_iter().chain(dirs).collect();
+        (!parts.is_empty()).then(|| format!("Not read without root: {}.", parts.join("; ")))
     }
 }
 

@@ -86,10 +86,7 @@ impl Pacman {
             .collect();
         let mut owners = BTreeMap::new();
         for entry in installed.keys() {
-            let list = self.database.join("local").join(entry).join("files");
-            let text = fs::read(&list)
-                .map_err(|error| format!("cannot read {}: {error}", list.display()))?;
-            for name in files(&text) {
+            for name in files(&self.list(entry)?) {
                 if let Some(path) = relative.get(name) {
                     owners.insert((*path).clone(), entry.clone());
                 }
@@ -100,11 +97,15 @@ impl Pacman {
 
     /// What `entry` lists as its own.
     pub fn listed(&self, entry: &str) -> Vec<PathBuf> {
-        let list = self.database.join("local").join(entry).join("files");
-        let text = fs::read(list).unwrap_or_default();
+        let text = self.list(entry).unwrap_or_default();
         files(&text)
             .map(|name| self.root.join(OsStr::from_bytes(name)))
             .collect()
+    }
+
+    fn list(&self, entry: &str) -> Result<Vec<u8>, String> {
+        let list = self.database.join("local").join(entry).join("files");
+        fs::read(&list).map_err(|error| format!("cannot read {}: {error}", list.display()))
     }
 
     /// The manifest pacman keeps for `entry`.
@@ -121,12 +122,13 @@ impl Pacman {
     }
 }
 
-/// The names in a `files` list.
+/// The names in a `files` list, directories without their final slash.
 fn files(text: &[u8]) -> impl Iterator<Item = &[u8]> {
     text.split(|byte| *byte == b'\n')
         .skip_while(|line| *line != b"%FILES%")
         .skip(1)
         .take_while(|line| !line.is_empty())
+        .map(|line| line.strip_suffix(b"/").unwrap_or(line))
 }
 
 /// `name` of a database entry `name-version-release`.

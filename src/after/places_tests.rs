@@ -24,8 +24,8 @@ fn places_are_resolved_against_their_base() {
     for path in [
         "/r/etc/cron.d",
         "/r/home/u/.bashrc",
-        "/r/home/u/.config/systemd/user",
-        "/r/home/u/.local/share/systemd/user",
+        "/r/home/u/.config/systemd",
+        "/r/home/u/.local/share/systemd",
         "/r/home/u/.local/state/sos-aur",
         "/r/home/u/bin",
     ] {

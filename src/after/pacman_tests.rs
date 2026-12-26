@@ -15,7 +15,7 @@ fn the_marker_moves_when_pacman_does_something() {
 #[test]
 fn entries_are_owned_as_the_files_lists_say() {
     let system = FakeSystem::new();
-    system.install("a-b-1.0-1", &["etc/", "etc/a", "usr/bin/a"]);
+    system.install("a-b-1.0-1", &["etc/", "etc/d/", "etc/a", "usr/bin/a"]);
     system.install("c-2-1", &["etc/c"]);
     // What follows the file list is not a file.
     system.write(
@@ -24,11 +24,15 @@ fn entries_are_owned_as_the_files_lists_say() {
     );
     let pacman = system.pacman();
     let installed = pacman.installed().expect("installed");
-    let wanted = ["etc/a", "etc/c", "etc/none"].map(|path| system.path(path));
+    let wanted = ["etc/a", "etc/c", "etc/d", "etc/none"].map(|path| system.path(path));
     let owners = pacman
         .owners(&installed, &wanted.into_iter().collect())
         .expect("owners");
-    let expected = [("etc/a", "a-b-1.0-1"), ("etc/c", "c-2-1")];
+    let expected = [
+        ("etc/a", "a-b-1.0-1"),
+        ("etc/c", "c-2-1"),
+        ("etc/d", "a-b-1.0-1"),
+    ];
     let expected = expected.map(|(path, entry)| (system.path(path), entry.to_string()));
     assert_eq!(owners, expected.into_iter().collect());
 }

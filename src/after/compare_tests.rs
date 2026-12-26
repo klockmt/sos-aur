@@ -175,7 +175,9 @@ fn users_declared_by_a_repository_package_are_silent_and_aur_ones_named() {
             (false, _) => &[],
         };
         assert_eq!(told, expected, "aur={aur} uid={uid}: {found:?}");
-        assert_eq!(told.len(), found.len(), "{found:?}");
+        // A user nothing declares may come with a password.
+        let passwords = usize::from(told.contains(&None));
+        assert_eq!(told.len() + passwords, found.len(), "{found:?}");
     }
 }
 
@@ -275,5 +277,75 @@ fn a_directory_it_cannot_list_is_said_to_have_changed() {
             path: closed.clone(),
             ships: vec!["tool".into()],
         }]
+    );
+}
+
+#[test]
+fn a_new_closed_directory_is_silent_only_while_nothing_was_put_in_it() {
+    for added in [false, true] {
+        let system = FakeSystem::new();
+        let rules = system.path("etc/polkit-1/rules.d");
+        let mode = |mode| fs::set_permissions(&rules, Permissions::from_mode(mode));
+        let found = told(&system, &[], || {
+            system.dir("etc/polkit-1/rules.d");
+            let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+            let touch = fs::File::open(&rules).expect("open");
+            touch.set_modified(long_ago).expect("time");
+            // Listed with the mode it will have.
+            mode(0o000).expect("chmod");
+            system.install("polkit-1-1", &["etc/polkit-1/rules.d/"]);
+            if added {
+                mode(0o700).expect("chmod");
+                system.write("etc/polkit-1/rules.d/evil.rules", "x");
+                mode(0o000).expect("chmod");
+            }
+        });
+        let listable = fs::read_dir(&rules).is_ok();
+        mode(0o700).expect("chmod");
+        // Root lists everything, so this only holds for another user.
+        if !listable {
+            assert_eq!(found.len(), usize::from(added), "added={added}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_password_change_beside_a_told_user_is_told_too() {
+    let system = FakeSystem::new();
+    system.write("etc/shadow", "a");
+    let found = told(&system, &[], || {
+        system.append("etc/passwd", "mal:x:1001:1001::/home/mal:/bin/sh\n");
+        system.append("etc/shadow", "mal:!:\nroot:changed:\n");
+    });
+    let shadow = Finding::PasswordFile(system.path("etc/shadow"));
+    assert!(found.contains(&shadow) && found.len() == 2, "{found:?}");
+}
+
+#[test]
+fn of_the_transient_units_only_timers_are_told() {
+    let system = FakeSystem::new();
+    let found = told(&system, &[], || {
+        system.write("run/systemd/transient/session-3.scope", "x");
+        system.write("run/systemd/transient/run-u1.service", "x");
+        system.write("run/systemd/transient/run-u1.timer", "x");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        ["run/systemd/transient/run-u1.timer nobody"]
+    );
+}
+
+#[test]
+fn a_records_directory_replaced_by_a_link_is_told() {
+    let system = FakeSystem::new();
+    system.dir("home/u/.local/state/sos-aur/packages");
+    let found = told(&system, &[], || {
+        let records = system.path("home/u/.local/state/sos-aur/packages");
+        fs::remove_dir(records).expect("remove");
+        system.link("home/u/.local/state/sos-aur/packages", "/nowhere");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        ["home/u/.local/state/sos-aur/packages nobody"]
     );
 }

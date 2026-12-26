@@ -108,7 +108,10 @@ impl FakeSystem {
         let _ = fs::remove_dir_all(self.path(&dir));
         let list = files.join("\n");
         self.write(&format!("{dir}/files"), &format!("%FILES%\n{list}\n\n"));
-        let manifest: String = files.iter().map(|file| self.manifest_line(file)).collect();
+        let manifest: String = files
+            .iter()
+            .map(|file| self.manifest_line(file.trim_end_matches('/')))
+            .collect();
         self.write(&format!("{dir}/mtree"), &manifest);
         self.log(&format!("[ALPM] installed {entry}"));
     }
@@ -128,7 +131,8 @@ impl FakeSystem {
             let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
             format!("type=file sha256digest={hex}")
         };
-        format!("./{file} mode={mode:o} uid={uid} gid={gid} {what}\n")
+        let time = found.mtime();
+        format!("./{file} time={time}.0 mode={mode:o} uid={uid} gid={gid} {what}\n")
     }
 
     pub fn log(&self, line: &str) {

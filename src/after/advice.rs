@@ -54,7 +54,7 @@ impl Surroundings {
         if self.is_link_of_ours(path) {
             return shim(change);
         }
-        if let (Some(unit), Some(Owner::Nobody)) = (enabled(change), Some(owner)) {
+        if let Some(unit) = enabled(change).filter(|_| *owner == Owner::Nobody) {
             return self.enabled(&unit, path);
         }
         let what = format!(
@@ -66,11 +66,7 @@ impl Surroundings {
         );
         match owner {
             Owner::Nobody => advice(what, look(change), self.removal(change)),
-            Owner::Altered(name) | Owner::Untouched(name) => advice(
-                what,
-                Some(format!("pacman -Qkk -- {name}")),
-                Some(format!("reinstalling {name} puts back the files it ships")),
-            ),
+            Owner::Altered(name) | Owner::Untouched(name) => of_package(what, name),
         }
     }
 
@@ -131,12 +127,21 @@ impl Surroundings {
     }
 }
 
+fn of_package(what: String, name: &str) -> Advice {
+    let see = format!("pacman -Qkk -- {name}");
+    let undo = format!("reinstalling {name} puts back the files it ships");
+    advice(what, Some(see), Some(undo))
+}
+
 /// The unit a new link under a `.wants` or `.requires` directory enables.
 fn enabled(change: &Change) -> Option<String> {
     let after = change.after.as_ref()?;
     let parent = change.path.parent()?.extension()?;
     let linked = matches!(after.kind, Kind::Link { .. });
-    if change.before.is_some() || !linked || !(parent == "wants" || parent == "requires") {
+    let enables = ["wants", "requires", "upholds"]
+        .iter()
+        .any(|end| parent == *end);
+    if change.before.is_some() || !linked || !enables {
         return None;
     }
     let unit = change.path.file_name()?.to_str()?;
@@ -313,7 +318,7 @@ fn closed(path: &Path, ships: &[String]) -> Advice {
 fn password(path: &Path) -> Advice {
     let path = shown(path);
     advice(
-        format!("{path} changed with no user or group added: a password or its settings"),
+        format!("{path} changed: a password or its settings (a new user does this too)"),
         Some("sudo passwd -S -a".into()),
         None,
     )

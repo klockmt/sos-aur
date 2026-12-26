@@ -58,7 +58,7 @@ fn a_clean_run_is_one_line_plus_what_was_not_read() {
     // Root reads everything, so this only holds for another user.
     if fs::read(&shadow).is_err() {
         let sealed = format!(
-            "Not read without root, only whether they changed: {}.",
+            "Not read without root: {} (only whether they changed).",
             shadow.display()
         );
         assert!(text.contains(&sealed), "{text}");

@@ -20,6 +20,8 @@ pub struct Shipped {
     pub mode: u32,
     pub uid: u32,
     pub gid: u32,
+    /// The modification time, in whole seconds.
+    pub time: i64,
     /// Lower-case hex.
     pub sha256: String,
     pub link: PathBuf,
@@ -76,6 +78,10 @@ fn set(entry: &mut Shipped, word: &[u8]) {
         b"uid" => entry.uid = text.parse().unwrap_or(u32::MAX),
         b"gid" => entry.gid = text.parse().unwrap_or(u32::MAX),
         b"sha256digest" => entry.sha256 = text.into_owned(),
+        b"time" => {
+            let seconds = text.split('.').next().unwrap_or_default();
+            entry.time = seconds.parse().unwrap_or(i64::MIN);
+        }
         b"link" => entry.link = OsString::from_vec(unescaped(value).unwrap_or_default()).into(),
         _ => {}
     }
@@ -101,6 +107,7 @@ mod tests {
             ("file", 0o4755, 0, 5)
         );
         assert_eq!(spaced.sha256, "bb");
+        assert_eq!(found[Path::new("/r/etc")].time, 1);
         assert_eq!(found[Path::new("/r/etc")].kind, "dir");
         assert_eq!(found[Path::new("/r/etc/l")].link, Path::new("a b"));
         assert_eq!(found.len(), 4, "{:?}", found.keys());

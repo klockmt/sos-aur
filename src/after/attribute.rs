@@ -46,9 +46,8 @@ impl<'a> Comparison<'a> {
         after: &'a Snapshot,
         run: &'a Run,
     ) -> Self {
-        let fresh = after
-            .installed
-            .iter()
+        let installed = after.installed.iter();
+        let fresh = installed
             .filter(|(entry, stamp)| before.installed.get(*entry) != Some(*stamp))
             .map(|(entry, _)| entry.clone())
             .collect();
@@ -72,11 +71,7 @@ impl<'a> Comparison<'a> {
         let changes: Vec<Change> = diff::changes(&self.before.items, &self.after.items)
             .into_iter()
             // Stored answers are compared by what they let through.
-            .filter(|change| {
-                !records
-                    .as_deref()
-                    .is_some_and(|dir| change.path.starts_with(dir))
-            })
+            .filter(|change| !is_record(records.as_deref(), &change.path))
             .collect();
         let listed = self.still_listed(&changes);
         changes
@@ -101,16 +96,13 @@ impl<'a> Comparison<'a> {
     fn entry(&self, change: Change, listed: &BTreeMap<PathBuf, String>) -> Option<Finding> {
         let subject = subject_of(&self.after.watched, &change.path);
         if closed(change.before.as_ref()) || closed(change.after.as_ref()) {
-            return Some(self.inside_closed(subject, change.path));
-        }
-        if subject == Subject::Accounts && self.told_as_accounts(&change) {
-            return None;
+            let untouched = self.created_empty(&change);
+            return (!untouched).then(|| self.inside_closed(subject, change.path));
         }
         if subject == Subject::Accounts && self.is_password_file(&change.path) {
-            let explained = self.before.accounts != self.after.accounts;
-            return (!explained).then_some(Finding::PasswordFile(change.path));
+            return Some(Finding::PasswordFile(change.path));
         }
-        if self.is_keyring(&change.path) {
+        if self.expected(subject, &change) {
             return None;
         }
         let owner = match &change.after {
@@ -122,6 +114,13 @@ impl<'a> Comparison<'a> {
             change,
             owner,
         })
+    }
+
+    /// Changes of no interest, whoever owns them.
+    fn expected(&self, subject: Subject, change: &Change) -> bool {
+        subject == Subject::Accounts && self.told_as_accounts(change)
+            || self.is_passing(&change.path)
+            || self.is_keyring(&change.path)
     }
 
     /// `None` when pacman put it there.
@@ -195,6 +194,27 @@ impl<'a> Comparison<'a> {
         read
     }
 
+    /// A new closed directory that still has the time its package gave it:
+    /// pacman keeps that time, and anything put in later moves it.
+    fn created_empty(&self, change: &Change) -> bool {
+        let (None, Some(item)) = (&change.before, &change.after) else {
+            return false;
+        };
+        let Kind::Closed(stamp) = &item.kind else {
+            return false;
+        };
+        let owner = self.after.owners.get(&change.path);
+        let Some(entry) = owner.filter(|entry| self.fresh.contains(*entry)) else {
+            return false;
+        };
+        let manifest = self.manifest(entry);
+        manifest.get(&change.path).is_some_and(|shipped| {
+            shipped.kind == "dir"
+                && (item.mode, item.uid, item.gid) == (shipped.mode, shipped.uid, shipped.gid)
+                && stamp.modified.0 == shipped.time
+        })
+    }
+
     fn inside_closed(&self, subject: Subject, path: PathBuf) -> Finding {
         let ships = self
             .fresh
@@ -227,6 +247,13 @@ impl<'a> Comparison<'a> {
         path == system.join("etc/shadow") || path == system.join("etc/gshadow")
     }
 
+    /// Sessions and tools make transient scopes and services all the time; a
+    /// timer is how something is left to run later.
+    fn is_passing(&self, path: &Path) -> bool {
+        let transient = self.sources.layout.system.join("run/systemd/transient");
+        path.parent() == Some(&*transient) && path.extension().is_none_or(|end| end != "timer")
+    }
+
     /// pacman's own keyring, after a keyring package from a repository.
     fn is_keyring(&self, path: &Path) -> bool {
         let system = &self.sources.layout.system;
@@ -236,6 +263,11 @@ impl<'a> Comparison<'a> {
                 name.ends_with("-keyring") && !self.run.aur.contains(name)
             })
     }
+}
+
+/// A record file directly in sos-aur's records directory.
+fn is_record(records: Option<&Path>, path: &Path) -> bool {
+    path.parent() == records && path.extension().is_some_and(|end| end == "json")
 }
 
 fn closed(item: Option<&Item>) -> bool {

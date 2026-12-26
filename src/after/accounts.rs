@@ -94,6 +94,18 @@ impl Accounts {
 
     /// What `after` has that this reading does not, and the users it lacks.
     pub fn changes(&self, after: &Self) -> Vec<AccountChange> {
+        let members = after.members.difference(&self.members);
+        let members = members.map(|(group, user)| AccountChange::NewMember {
+            group: group.clone(),
+            user: user.clone(),
+        });
+        let strange = after.strange.difference(&self.strange);
+        let strange = strange.map(|(file, _)| AccountChange::StrangeLine(file));
+        let users = self.user_changes(after).into_iter();
+        users.chain(members).chain(strange).collect()
+    }
+
+    fn user_changes(&self, after: &Self) -> Vec<AccountChange> {
         let named = |users: &BTreeSet<User>, name: &str| users.iter().any(|user| user.name == name);
         let users =
             after
@@ -108,14 +120,7 @@ impl Accounts {
             .iter()
             .filter(|user| !named(&after.users, &user.name))
             .map(|user| AccountChange::RemovedUser(user.name.clone()));
-        let members = after.members.difference(&self.members);
-        let members = members.map(|(group, user)| AccountChange::NewMember {
-            group: group.clone(),
-            user: user.clone(),
-        });
-        let strange = after.strange.difference(&self.strange);
-        let strange = strange.map(|(file, _)| AccountChange::StrangeLine(file));
-        users.chain(removed).chain(members).chain(strange).collect()
+        users.chain(removed).collect()
     }
 }
 
