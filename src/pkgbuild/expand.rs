@@ -42,8 +42,7 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
     if only_an_empty_list(word, vars) {
         return Ok(Vec::new());
     }
-    let mut fields = vec![String::new()];
-    let mut quoted_somewhere = false;
+    let (mut fields, mut quoted_somewhere) = (vec![String::new()], false);
     for part in word {
         match part {
             Part::Text { text, quoted } => {
@@ -282,11 +281,7 @@ fn apply(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String
             let length = length.unwrap_or(usize::MAX);
             Ok(value.chars().skip(*start).take(length).collect())
         }
-        Operator::Trim {
-            suffix,
-            longest,
-            pattern,
-        } => trimmed(value, pattern, (*suffix, *longest), vars),
+        Operator::Trim { .. } => trimmed(value, operator, vars),
         Operator::Replace(rest) => replaced(value, rest, vars),
         _ => Err(format!(
             "the value of an expansion {operator:?} is not worked out"
@@ -294,19 +289,22 @@ fn apply(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String
     }
 }
 
-fn trimmed(
-    value: &str,
-    pattern: &str,
-    (suffix, longest): (bool, bool),
-    vars: &Vars,
-) -> Result<String, String> {
+fn trimmed(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String> {
+    let Operator::Trim {
+        suffix,
+        longest,
+        pattern,
+    } = operator
+    else {
+        return Ok(value.into());
+    };
     let pattern = literal(pattern)?;
     if pattern.contains('?') && !value.is_ascii() {
         return Err("characters are counted by the locale".into());
     }
     // Every place to cut is tried against the pattern.
     vars.spend((value.len() + 1).saturating_mul(value.len() + pattern.len() + 1))?;
-    Ok(cut(value, pattern, suffix, longest))
+    Ok(cut(value, pattern, *suffix, *longest))
 }
 
 /// `value` without the shortest or longest end that matches `pattern`.
@@ -373,16 +371,11 @@ fn replace(value: &str, kind: Option<char>, pattern: &str, new: &str) -> String 
 /// A shell pattern of plain characters, `*` and `?`. On a mismatch only the
 /// last `*` is retried, so the work stays the product of the two lengths.
 fn matches(pattern: &str, text: &str) -> bool {
-    let pattern: Vec<char> = pattern.chars().collect();
-    let text: Vec<char> = text.chars().collect();
-    let (mut at, mut read) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
+    let [pattern, text] = [pattern, text].map(|one| one.chars().collect::<Vec<char>>());
+    let (mut at, mut read, mut star) = (0, 0, None::<(usize, usize)>);
     while read < text.len() {
         match pattern.get(at) {
-            Some('*') => {
-                star = Some((at, read));
-                at += 1;
-            }
+            Some('*') => (star, at) = (Some((at, read)), at + 1),
             Some(&wanted) if wanted == '?' || wanted == text[read] => {
                 at += 1;
                 read += 1;

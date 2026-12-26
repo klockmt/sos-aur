@@ -185,6 +185,15 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
+    /// The `2` of `>&2`, and nothing else after `>&`.
+    fn only_standard_error(&mut self) -> Result<(), Failure> {
+        self.token()?;
+        if plain(&self.word()?) != Some("2") {
+            return unreadable("it redirects output at top level".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn arguments(&mut self, assigning: bool) -> Result<Vec<Word>, Failure> {
         let mut words: Vec<Word> = Vec::new();
         loop {
@@ -196,12 +205,7 @@ impl<'a> Walker<'a> {
                 Token::Word(_) => words.push(self.word()?),
                 // Only to standard error: a redirection to a file could
                 // rewrite the PKGBUILD for the next makepkg call.
-                Token::Op(">&") => {
-                    self.token()?;
-                    if plain(&self.word()?) != Some("2") {
-                        return unreadable("it redirects output at top level".into());
-                    }
-                }
+                Token::Op(">&") => self.only_standard_error()?,
                 Token::Op(">" | ">>" | "<" | "<<" | "<&" | "|" | "&") => {
                     return unreadable("it redirects or pipes at top level".into());
                 }
