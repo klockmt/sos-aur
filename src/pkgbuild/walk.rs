@@ -2,7 +2,8 @@
 //! it. The grammar is closed: what it does not know might set what makepkg
 //! downloads, so the whole file is then unreadable.
 
-use super::lexer::{Lexer, Token, Word};
+use super::lexer::{Lexer, Part, Token, Word};
+use super::param::Operator;
 use super::vars::{Assigned, Assignment, Value, Vars};
 use super::words::{assignment, function_header, is_pkgbuild_variable, plain};
 use super::{Failure, unreadable};
@@ -47,6 +48,17 @@ impl<'a> Walker<'a> {
     }
 
     pub(super) fn token(&mut self) -> Result<Token, Failure> {
+        let token = self.raw_token()?;
+        if let Token::Word(word) = &token
+            && assigns(word)
+        {
+            return unreadable("it sets a variable inside an expansion".into());
+        }
+        Ok(token)
+    }
+
+    /// For `:`, the one place where an expansion may set a variable.
+    fn raw_token(&mut self) -> Result<Token, Failure> {
         self.lexer.next().map_err(Failure::Unreadable)
     }
 
@@ -79,6 +91,7 @@ impl<'a> Walker<'a> {
 
     fn statement(&mut self, first: Word, conditional: bool) -> Result<(), Failure> {
         match plain(&first) {
+            Some(":") => self.defaults(conditional)?,
             Some("if") => self.if_block()?,
             Some("case") => self.case_block()?,
             Some(open @ ("[[" | "[")) => self.test(open)?,
@@ -129,6 +142,10 @@ impl<'a> Walker<'a> {
         let mut words = Vec::new();
         loop {
             match self.token()? {
+                // `[n]=x` in an array computes `n`, assignments included.
+                Token::Word(word) if indexes(&word) => {
+                    return unreadable("an array element names its own index".into());
+                }
                 Token::Word(word) => words.push(word),
                 Token::Op("\n") => {}
                 Token::Op(")") => return Ok(words),
@@ -156,10 +173,14 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
-    pub(super) fn arguments(&mut self) -> Result<Vec<Word>, Failure> {
+    pub(super) fn arguments(&mut self, assigning: bool) -> Result<Vec<Word>, Failure> {
         let mut words: Vec<Word> = Vec::new();
         loop {
             match self.peek()? {
+                Token::Word(word) if assigning => {
+                    self.raw_token()?;
+                    words.push(word);
+                }
                 Token::Word(_) => words.push(self.word()?),
                 // Only to standard error: a redirection to a file could
                 // rewrite the PKGBUILD for the next makepkg call.
@@ -300,4 +321,14 @@ impl<'a> Walker<'a> {
         }
         Ok(None)
     }
+}
+
+fn assigns(word: &[Part]) -> bool {
+    word.iter().any(|part| {
+        matches!(part, Part::Param { of, .. } if matches!(of.operator, Operator::Assign { .. }))
+    })
+}
+
+fn indexes(word: &[Part]) -> bool {
+    matches!(word.first(), Some(Part::Text { text, quoted: false }) if text.starts_with('['))
 }

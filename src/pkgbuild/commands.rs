@@ -5,6 +5,7 @@ use std::slice;
 
 use super::expand;
 use super::lexer::{Part, Token, Word};
+use super::param::{Expansion, Operator, Subscript};
 use super::vars::{Assigned, Value};
 use super::walk::Walker;
 use super::words::{assignment, is_name, is_pkgbuild_variable, only_globbing, plain};
@@ -12,13 +13,12 @@ use super::{Failure, unreadable};
 
 impl Walker<'_> {
     pub(super) fn command(&mut self, name: &str, conditional: bool) -> Result<(), Failure> {
-        let words = self.arguments()?;
+        let words = self.arguments(false)?;
         match name {
             "true" | "echo" => Ok(()),
             "printf" | "msg" | "msg2" | "warning" | "error" => self.format(name, words.first()),
             "shopt" if only_globbing(&words) => Ok(()),
             "export" => self.export(&words, conditional),
-            ":" => self.defaults(&words),
             _ => unreadable(format!("it runs {name} at top level")),
         }
     }
@@ -56,28 +56,50 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// `: ${_name:=value}` sets a default; on any other name the environment
-    /// may decide.
-    fn defaults(&mut self, words: &[Word]) -> Result<(), Failure> {
-        let inner = words.iter().flatten().filter_map(|part| match part {
-            Part::Param { inner, .. } => inner.split_once(":=").or_else(|| inner.split_once('=')),
-            Part::Text { .. } => None,
-        });
-        for (name, default) in inner {
-            if !is_pkgbuild_variable(name)
-                && !name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
-            {
-                return unreadable(format!("it sets {name} at top level"));
-            }
-            let value = if name.starts_with('_') && !default.contains('$') {
-                Value::Scalar(default.into())
-            } else {
-                Value::Unknown(format!("${name} may come from the environment"))
+    /// `: ${_name:=value}` sets a default; the other words of `:` are only
+    /// expanded.
+    pub(super) fn defaults(&mut self, conditional: bool) -> Result<(), Failure> {
+        for part in self.arguments(true)?.iter().flatten() {
+            let Part::Param { of, .. } = part else {
+                continue;
             };
-            if self.vars.get(name).is_none() {
-                self.vars.set(name, value);
+            if let Operator::Assign { colon, word } = &of.operator {
+                self.default(of, *colon, word, conditional)?;
             }
         }
+        Ok(())
+    }
+
+    /// bash keeps a value already there: with `:=` unless it is empty.
+    fn default(
+        &mut self,
+        of: &Expansion,
+        colon: bool,
+        word: &str,
+        conditional: bool,
+    ) -> Result<(), Failure> {
+        let name = of.name.as_str();
+        if of.subscript != Subscript::None || !may_default(name) {
+            return unreadable(format!("it sets {name} at top level"));
+        }
+        let empty = match self.vars.get(name).map(Value::elements) {
+            None => None,
+            Some(Ok(elements)) if colon && elements.first().is_none_or(String::is_empty) => {
+                Some(elements.to_vec())
+            }
+            Some(_) => return Ok(()),
+        };
+        // What the environment holds under another name is unknown.
+        let known = !conditional && name.starts_with('_') && !word.contains(['$', '~']);
+        let value = match (known, empty) {
+            (false, _) => Value::Unknown(format!("${name} may come from the environment")),
+            (true, Some(mut all)) if all.len() > 1 => {
+                all[0] = word.into();
+                Value::Array(all)
+            }
+            (true, _) => Value::Scalar(word.into()),
+        };
+        self.vars.set(name, value);
         Ok(())
     }
 
@@ -111,4 +133,14 @@ fn writes(format: &str) -> bool {
     let modifiers = |c: char| "-+ #0123456789.*'lhjztLq".contains(c);
     let mut after = conversions.split('%').skip(1);
     after.any(|one| one.trim_start_matches(modifiers).starts_with('n'))
+}
+
+/// The recipe's own names, makepkg's, and `LIKE_THIS` options; not the ones
+/// that change how bash reads or matches.
+fn may_default(name: &str) -> bool {
+    let option = name.contains('_') && name.chars().all(|c| c.is_ascii_uppercase() || c == '_');
+    let bashs = ["BASH", "LC_", "POSIX"]
+        .iter()
+        .any(|start| name.starts_with(start));
+    name.starts_with('_') || is_pkgbuild_variable(name) || (option && !bashs)
 }

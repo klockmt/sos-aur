@@ -6,6 +6,7 @@
 mod commands;
 mod expand;
 mod lexer;
+mod param;
 mod vars;
 mod walk;
 mod words;

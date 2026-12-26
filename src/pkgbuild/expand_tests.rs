@@ -72,7 +72,6 @@ fn what_cannot_be_known_is_an_error() {
         "$spaced",
         "{1..3}",
         "${#v}",
-        "${!v}",
         "${v%[0-9]}",
         "${v/?/x}",
     ] {

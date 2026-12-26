@@ -1,7 +1,8 @@
 //! Words and operators of the text bash prints for a PKGBUILD. Anything that
-//! would run a command while bash reads it is refused here: substitutions, and
-//! the expansions that evaluate a string (`${x@P}`, arithmetic subscripts and
-//! offsets).
+//! would run a command while bash reads it is refused here, and so is every
+//! form of `$` that is not a variable or a known `${…}`.
+
+use super::param::{self, Expansion};
 
 /// One piece of a word.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,8 +10,12 @@ pub enum Part {
     /// Text that means itself. Quoted text takes no part in brace or glob
     /// expansion.
     Text { text: String, quoted: bool },
-    /// `$inner` or `${inner}`.
-    Param { inner: String, quoted: bool },
+    /// `$name`, or `${…}` when `braced`.
+    Param {
+        of: Box<Expansion>,
+        quoted: bool,
+        braced: bool,
+    },
 }
 
 pub type Word = Vec<Part>;
@@ -91,6 +96,7 @@ impl<'a> Lexer<'a> {
                 '"' => self.double_quoted(&mut word)?,
                 '$' => word.push(self.dollar(false)?),
                 '`' => return Err("it runs a command in backquotes".into()),
+                '\\' if self.rest().starts_with('\n') => self.advance(1),
                 '\\' => literal(&mut word, self.take_char().unwrap_or('\\'), true),
                 other => literal(&mut word, other, false),
             }
@@ -116,6 +122,7 @@ impl<'a> Lexer<'a> {
                 '"' => return Ok(()),
                 '`' => return Err("it runs a command in backquotes".into()),
                 '$' => word.push(self.dollar(true)?),
+                '\\' if self.rest().starts_with('\n') => self.advance(1),
                 '\\' if self.rest().starts_with(['"', '\\', '$', '`']) => {
                     literal(word, self.take_char().unwrap_or('\\'), true);
                 }
@@ -129,33 +136,49 @@ impl<'a> Lexer<'a> {
         match self.peek_char() {
             Some('(' | '[') => Err("it runs a command or arithmetic in $( )".into()),
             Some('\'') if !quoted => Err("it uses $'...' quoting".into()),
+            Some('"') if !quoted => Err("it uses $\"...\", which the locale translates".into()),
             Some('{') => self.braced(quoted),
-            _ => {
-                let named = |next: char| next.is_ascii_alphanumeric() || next == '_';
-                let length = self.rest().find(|c| !named(c)).unwrap_or(self.rest().len());
-                if length == 0 {
-                    let text = "$".into();
-                    return Ok(Part::Text { text, quoted });
-                }
-                let inner = self.rest()[..length].to_string();
-                self.advance(length);
-                Ok(Part::Param { inner, quoted })
+            Some(next) if next.is_ascii_alphanumeric() || next == '_' => self.named(quoted),
+            Some(next) if "@*#?-$!".contains(next) => {
+                Err(format!("it uses the special parameter ${next}"))
             }
+            next => dollar_sign(next, quoted),
         }
+    }
+
+    fn named(&mut self, quoted: bool) -> Result<Part, String> {
+        let named = |next: char| next.is_ascii_alphanumeric() || next == '_';
+        let length = self.rest().find(|c| !named(c)).unwrap_or(self.rest().len());
+        let of = param::named(&self.rest()[..length])?;
+        self.advance(length);
+        Ok(Part::Param {
+            of: Box::new(of),
+            quoted,
+            braced: false,
+        })
     }
 
     fn braced(&mut self, quoted: bool) -> Result<Part, String> {
         let end = self.rest().find('}').ok_or("a ${ is not closed")?;
-        let inner = self.rest()[1..end].to_string();
+        let of = param::parse(&self.rest()[1..end])?;
         self.advance(end + 1);
-        if inner.contains(['{', '`', '\'', '"', '\\']) || inner.contains("$(") {
-            return Err(format!("it uses the expansion ${{{inner}}}"));
-        }
-        if evaluates(&inner) {
-            return Err(format!("${{{inner}}} can run a command"));
-        }
-        Ok(Part::Param { inner, quoted })
+        Ok(Part::Param {
+            of: Box::new(of),
+            quoted,
+            braced: true,
+        })
     }
+}
+
+/// A `$` that starts no expansion. Unquoted, only where nothing can join it:
+/// brace expansion could put a name after it.
+fn dollar_sign(next: Option<char>, quoted: bool) -> Result<Part, String> {
+    let ends_word = next.is_none_or(|next| " \t\n)|;&".contains(next));
+    if !quoted && !ends_word {
+        return Err("it has an unquoted $ inside a word".into());
+    }
+    let text = "$".into();
+    Ok(Part::Text { text, quoted })
 }
 
 fn literal(word: &mut Word, next: char, quoted: bool) {
@@ -169,24 +192,6 @@ fn literal(word: &mut Word, next: char, quoted: bool) {
             quoted,
         }),
     }
-}
-
-/// Whether bash would evaluate part of this as code: a transformation, or a
-/// subscript or offset that is not a plain number.
-fn evaluates(inner: &str) -> bool {
-    let name = inner.trim_start_matches(['#', '!']);
-    let rest = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
-    let (subscript, rest) = match rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
-        Some((subscript, rest)) => (Some(subscript), rest),
-        None => (None, rest),
-    };
-    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
-    let plain_subscript = subscript.is_none_or(|s| s == "@" || s == "*" || number(s));
-    let offsets = rest
-        .strip_prefix(':')
-        .filter(|r| !r.starts_with(['-', '=', '?', '+']));
-    let plain_offsets = offsets.is_none_or(|o| o.split(':').all(number));
-    !plain_subscript || !plain_offsets || rest.starts_with('@') || rest.starts_with('[')
 }
 
 #[cfg(test)]

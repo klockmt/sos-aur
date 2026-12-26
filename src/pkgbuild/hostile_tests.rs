@@ -119,3 +119,20 @@ fn an_export_is_applied_or_refused() {
         "_a=evil\nexport _b={$_a,good}\nsource=($_b)\n",
     ]);
 }
+
+#[test]
+fn an_expansion_that_assigns_is_seen_wherever_it_is() {
+    none_disagree(&[
+        "true ${source:=evil}\nsource+=(good)\n",
+        "source=('')\ntrue ${source[0]:=evil}\n",
+        "_x=${source=evil}\nsource+=(good)\n",
+        "[[ -n ${source:=evil} ]]\nsource+=(good)\n",
+        "case ${source:=evil} in *) ;; esac\nsource+=(good)\n",
+        "_a=(${source:=evil})\nsource+=(good)\n",
+        "echo \"${source:=evil}\"\nsource+=(good)\n",
+        "_v=${_a:-$[source=1]}\nsource+=(good)\n",
+        "_a=([source=0]=1)\nsource+=(good)\n",
+        "_x=''\n: ${_x:=evil}\nsource=(\"$_x\")\n",
+        "if [[ -z x ]]; then : ${_x:=evil}; fi\nsource=(\"good$_x\")\n",
+    ]);
+}

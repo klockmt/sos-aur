@@ -2,6 +2,7 @@
 //! means the result cannot be known from the text.
 
 use super::lexer::{Part, Word};
+use super::param::{Expansion, Operator, Subscript};
 use super::vars::{Value, Vars};
 
 /// An assignment to a plain variable: no splitting and no brace expansion.
@@ -10,7 +11,7 @@ pub fn scalar(word: &Word, vars: &Vars) -> Result<String, String> {
     for part in word {
         match part {
             Part::Text { text, .. } => out.push_str(text),
-            Part::Param { inner, .. } => out.push_str(&parameter(inner, vars)?.0.join(" ")),
+            Part::Param { of, .. } => out.push_str(&parameter(of, vars)?.0.join(" ")),
         }
     }
     Ok(out)
@@ -36,9 +37,9 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
                 quoted_somewhere |= quoted;
                 push_text(&mut fields, text, *quoted)?;
             }
-            Part::Param { inner, quoted } => {
+            Part::Param { of, quoted, .. } => {
                 quoted_somewhere |= quoted;
-                push_parameter(&mut fields, parameter(inner, vars)?, *quoted)?;
+                push_parameter(&mut fields, parameter(of, vars)?, *quoted)?;
             }
         }
     }
@@ -119,35 +120,28 @@ fn choice(text: &str) -> Option<(&str, &str, &str)> {
     listed.then_some((before, choices, after))
 }
 
-/// The values of `${inner}`, and whether it is a whole array.
-fn parameter(inner: &str, vars: &Vars) -> Result<(Vec<String>, bool), String> {
-    let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let end = inner.find(|c| !named(c)).unwrap_or(inner.len());
-    let (name, rest) = inner.split_at(end);
-    if name.is_empty() {
-        return Err(format!("${{{inner}}} is not understood"));
-    }
-    let (subscript, operator) = match rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
-        Some((subscript, operator)) => (Some(subscript), operator),
-        None => (None, rest),
-    };
-    let value = vars.get(name);
-    if let Some(default) = operator.strip_prefix(":-").filter(|_| subscript.is_none()) {
-        return with_default(value, default).map(|one| (vec![one], false));
+/// The values of an expansion, and whether it is a whole array.
+fn parameter(of: &Expansion, vars: &Vars) -> Result<(Vec<String>, bool), String> {
+    let value = vars.get(&of.name);
+    if let Operator::Default { colon: true, word } = &of.operator
+        && of.subscript == Subscript::None
+    {
+        return with_default(value, word).map(|one| (vec![one], false));
     }
     let elements = value
-        .ok_or_else(|| format!("${name} is not set in the PKGBUILD"))?
+        .ok_or_else(|| format!("${} is not set in the PKGBUILD", of.name))?
         .elements()?;
-    let (chosen, many) = select(elements, subscript);
-    let changed = chosen.iter().map(|one| apply(one, operator));
+    let (chosen, many) = select(elements, of.subscript);
+    let changed = chosen.iter().map(|one| apply(one, &of.operator));
     Ok((changed.collect::<Result<_, _>>()?, many))
 }
 
-fn select(elements: &[String], subscript: Option<&str>) -> (Vec<String>, bool) {
-    if matches!(subscript, Some("@" | "*")) {
-        return (elements.to_vec(), true);
-    }
-    let index = subscript.and_then(|s| s.parse().ok()).unwrap_or(0_usize);
+fn select(elements: &[String], subscript: Subscript) -> (Vec<String>, bool) {
+    let index = match subscript {
+        Subscript::All | Subscript::Joined => return (elements.to_vec(), true),
+        Subscript::Index(index) => index,
+        Subscript::None => 0,
+    };
     (
         vec![elements.get(index).cloned().unwrap_or_default()],
         false,
@@ -164,52 +158,36 @@ fn with_default(value: Option<&Value>, default: &str) -> Result<String, String> 
     literal(default).map(String::from)
 }
 
+/// An operand that means itself, as pattern, replacement or default.
 fn literal(text: &str) -> Result<&str, String> {
-    if text.contains(['$', '[', ']']) {
-        return Err("an expansion inside another is not understood".into());
+    if text.contains(['$', '[', ']', '(', ')', '|', '~']) {
+        return Err("an expansion or pattern inside another is not understood".into());
     }
     Ok(text)
 }
 
-fn apply(value: &str, operator: &str) -> Result<String, String> {
-    let unknown = || format!("the expansion {operator:?} is not understood");
+fn apply(value: &str, operator: &Operator) -> Result<String, String> {
     match operator {
-        "" => Ok(value.into()),
-        "^^" => Ok(value.to_uppercase()),
-        ",," => Ok(value.to_lowercase()),
-        _ => {
-            if let Some(range) = operator.strip_prefix(':') {
-                return substring(value, range).ok_or_else(unknown);
-            }
-            if let Some(replace) = operator.strip_prefix('/') {
-                return replaced(value, replace);
-            }
-            trimmed(value, operator).ok_or_else(unknown)?
+        Operator::None => Ok(value.into()),
+        // bash folds case and counts characters by the locale.
+        Operator::Case { upper, all: true } if value.is_ascii() => Ok(match upper {
+            true => value.to_ascii_uppercase(),
+            false => value.to_ascii_lowercase(),
+        }),
+        Operator::Substring(start, length) if value.is_ascii() => {
+            let length = length.unwrap_or(usize::MAX);
+            Ok(value.chars().skip(*start).take(length).collect())
         }
+        Operator::Trim {
+            suffix,
+            longest,
+            pattern,
+        } => Ok(cut(value, literal(pattern)?, *suffix, *longest)),
+        Operator::Replace(rest) => replaced(value, rest),
+        _ => Err(format!(
+            "the value of an expansion {operator:?} is not worked out"
+        )),
     }
-}
-
-fn substring(value: &str, range: &str) -> Option<String> {
-    let mut numbers = range.split(':');
-    let start = match numbers.next()? {
-        "" => 0,
-        start => start.parse().ok()?,
-    };
-    let length = match numbers.next() {
-        Some(length) => length.parse().ok()?,
-        None => usize::MAX,
-    };
-    Some(value.chars().skip(start).take(length).collect())
-}
-
-/// `%`, `%%`, `#` and `##`.
-fn trimmed(value: &str, operator: &str) -> Option<Result<String, String>> {
-    let (kind, pattern) = ["%%", "%", "##", "#"]
-        .into_iter()
-        .find_map(|kind| Some((kind, operator.strip_prefix(kind)?)))?;
-    let suffix = kind.starts_with('%');
-    let longest = kind.len() == 2;
-    Some(literal(pattern).map(|pattern| cut(value, pattern, suffix, longest)))
 }
 
 /// `value` without the shortest or longest end that matches `pattern`.
