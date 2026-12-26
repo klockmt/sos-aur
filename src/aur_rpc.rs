@@ -38,6 +38,8 @@ pub struct AurPackage {
     pub maintainer: Option<String>,
     /// Seconds since the epoch.
     pub last_modified: u64,
+    /// When the package entered the AUR, in seconds since the epoch.
+    pub first_submitted: u64,
 }
 
 pub struct AurRpc {
@@ -118,6 +120,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<AurPackage>, String> {
 fn package(value: &Value) -> Result<AurPackage, String> {
     let wrong = |field: &str| format!("{field} {}, unexpected", value[field]);
     let text = |field: &str| value[field].as_str().map(str::to_string);
+    let seconds = |field: &str| value[field].as_u64().ok_or_else(|| wrong(field));
     let maintainer = match &value["Maintainer"] {
         Value::Null => None,
         _ => Some(text("Maintainer").ok_or_else(|| wrong("Maintainer"))?),
@@ -126,9 +129,8 @@ fn package(value: &Value) -> Result<AurPackage, String> {
         name: text("Name").ok_or_else(|| wrong("Name"))?,
         base: text("PackageBase").ok_or_else(|| wrong("PackageBase"))?,
         maintainer,
-        last_modified: value["LastModified"]
-            .as_u64()
-            .ok_or_else(|| wrong("LastModified"))?,
+        last_modified: seconds("LastModified")?,
+        first_submitted: seconds("FirstSubmitted")?,
     })
 }
 

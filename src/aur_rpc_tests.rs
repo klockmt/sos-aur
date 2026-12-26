@@ -22,6 +22,7 @@ fn asks_curl_for_the_names_over_https_only() {
         base: "a".into(),
         maintainer: Some("m".into()),
         last_modified: 5,
+        first_submitted: 1,
     };
     assert_eq!(found, [expected]);
     let sent = words(&runner);

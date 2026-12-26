@@ -184,7 +184,7 @@ impl Records for FakeRecords {
 pub fn rpc_reply(name: &str, base: &str, maintainer: Option<&str>, modified: u64) -> String {
     let maintainer = maintainer.map_or("null".into(), |m| format!("\"{m}\""));
     format!(
-        r#"{{"type":"multiinfo","results":[{{"Name":"{name}","PackageBase":"{base}","Maintainer":{maintainer},"LastModified":{modified}}}]}}"#
+        r#"{{"type":"multiinfo","results":[{{"Name":"{name}","PackageBase":"{base}","Maintainer":{maintainer},"LastModified":{modified},"FirstSubmitted":1}}]}}"#
     )
 }
 

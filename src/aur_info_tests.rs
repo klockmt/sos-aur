@@ -14,6 +14,7 @@ fn package(maintainer: Option<&str>, age: u64) -> AurPackage {
         base: "pkg".into(),
         maintainer: maintainer.map(String::from),
         last_modified: NOW - age,
+        first_submitted: 1,
     }
 }
 
