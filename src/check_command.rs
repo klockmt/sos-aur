@@ -4,7 +4,7 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::approval::Memory;
@@ -55,16 +55,26 @@ fn examine(
     outside: &Outside,
     checks: &Checks,
 ) -> Result<Checked, String> {
-    let dir = PrivateDir::create(&env::temp_dir())
-        .map_err(|error| format!("no temporary directory: {error}"))?;
-    let clone_dir = dir.path().join(base);
-    clone(outside, git_url, base, &clone_dir)?;
+    let (_dir, clone_dir) = fetch_recipe(base, git_url, outside)?;
     let digests = recipe_digests(&clone_dir, outside.runner.as_ref());
     let report = checks.recipe_report(&Recipe {
         clone_dir: &clone_dir,
         package_base: base,
     });
     Ok(conclude(base, &report, digests, outside))
+}
+
+/// A fresh clone of the recipe, which is gone once the directory is dropped.
+pub(crate) fn fetch_recipe(
+    base: &str,
+    git_url: &str,
+    outside: &Outside,
+) -> Result<(PrivateDir, PathBuf), String> {
+    let dir = PrivateDir::create(&env::temp_dir())
+        .map_err(|error| format!("no temporary directory: {error}"))?;
+    let clone_dir = dir.path().join(base);
+    clone(outside, git_url, base, &clone_dir)?;
+    Ok((dir, clone_dir))
 }
 
 /// A split package is cloned under its base, which the RPC knows.

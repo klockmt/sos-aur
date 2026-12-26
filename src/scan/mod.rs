@@ -9,4 +9,6 @@ pub mod foreign;
 pub mod listed;
 pub mod local;
 pub mod members;
+pub mod old_download;
+pub mod recipe;
 pub mod survey;

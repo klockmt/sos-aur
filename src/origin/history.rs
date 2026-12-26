@@ -29,13 +29,24 @@ pub struct Version {
 
 /// The versions of `.SRCINFO`, newest first, those without a program left out.
 pub fn past(runner: &dyn Runner, clone_dir: &Path, arch: &str) -> Result<Vec<Version>, String> {
+    Ok(versions(&log(runner, clone_dir)?, arch))
+}
+
+/// `.SRCINFO` as each commit left it, newest first.
+pub(crate) fn texts(runner: &dyn Runner, clone_dir: &Path) -> Result<Vec<String>, String> {
+    let log = log(runner, clone_dir)?;
+    let patches = log.split(MARK).filter_map(|chunk| chunk.split_once('\n'));
+    Ok(patches.map(|(_, patch)| new_side(patch)).collect())
+}
+
+fn log(runner: &dyn Runner, clone_dir: &Path) -> Result<String, String> {
     let call = git::call(log_of(clone_dir), false, TIMEOUT);
     let output = runner.run(&call)?;
     if output.status != 0 {
         let why = String::from_utf8_lossy(&output.stderr);
         return Err(format!("cannot read the recipe's history: {}", why.trim()));
     }
-    Ok(versions(&String::from_utf8_lossy(&output.stdout), arch))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn log_of(clone_dir: &Path) -> Vec<OsString> {
