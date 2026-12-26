@@ -187,3 +187,18 @@ fn the_record_of_a_removed_archive_is_taken_over() {
         .expect("publish");
     assert_eq!(fs::read_to_string(&target).expect("published"), "new");
 }
+
+/// Signing is refused, so no build makes one, and a junk one beside another
+/// package's archive would stop pacman installing it.
+#[test]
+fn a_signature_is_never_published() {
+    let tree = Tree::new();
+    let shared = tree.with_package_dir();
+    let name = "other-1-1-any.pkg.tar.zst.sig";
+    fs::write(tree.path("packages/sos-aur/good").join(name), "junk").expect("write");
+    let target = tree.path("packages").join(name);
+    shared
+        .publish(std::slice::from_ref(&target), &[])
+        .expect("publish");
+    assert!(!target.exists());
+}

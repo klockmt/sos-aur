@@ -163,7 +163,10 @@ impl Shared {
             return Ok(());
         };
         for path in listed {
-            let name = path.file_name().filter(|_| is_declared(path, declared));
+            let signature = path.extension().is_some_and(|last| last == "sig");
+            let name = path
+                .file_name()
+                .filter(|_| !signature && is_declared(path, declared));
             let Some(staged) = name.map(|name| staging.join(name)) else {
                 continue;
             };
