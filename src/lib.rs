@@ -23,6 +23,7 @@ pub mod matched_line;
 pub mod package_name;
 pub mod paru_args;
 pub mod paru_conf;
+pub mod pkgbuild;
 pub mod private_dir;
 pub mod real_paru;
 pub mod recipe_files;

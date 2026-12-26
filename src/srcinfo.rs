@@ -27,15 +27,20 @@ impl RecipeCheck for SrcinfoName {
 /// No real .SRCINFO comes near this.
 const MAX_SIZE: u64 = 1 << 20;
 
-/// The text of `dir/.SRCINFO`, `None` without one. A recipe may ship a link to
-/// an endless device, so only a small regular file is opened.
+/// The text of `dir/.SRCINFO`, `None` without one.
 ///
 /// ```
 /// let found = sos_aur::srcinfo::read(std::path::Path::new("/nonexistent"));
 /// assert_eq!(found, Ok(None));
 /// ```
 pub fn read(dir: &Path) -> Result<Option<String>, String> {
-    let path = dir.join(".SRCINFO");
+    read_small(dir, ".SRCINFO")
+}
+
+/// A recipe file as text. A recipe may ship a link to an endless device, so
+/// only a small regular file is opened.
+pub(crate) fn read_small(dir: &Path, name: &str) -> Result<Option<String>, String> {
+    let path = dir.join(name);
     let failed = |why: String| format!("{}: {why}", path.display());
     let found = match fs::symlink_metadata(&path) {
         Ok(found) => found,
@@ -52,7 +57,7 @@ pub fn read(dir: &Path) -> Result<Option<String>, String> {
         .map_err(|error| failed(error.to_string()))
 }
 
-fn values(srcinfo: &str) -> impl Iterator<Item = (&str, &str)> {
+pub(crate) fn values(srcinfo: &str) -> impl Iterator<Item = (&str, &str)> {
     srcinfo.lines().filter_map(|line| {
         let (key, value) = line.split_once('=')?;
         Some((key.trim(), value.trim()))
