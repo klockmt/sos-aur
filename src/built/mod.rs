@@ -2,6 +2,7 @@
 //! archive is read; a finding in any of them concerns the whole package base.
 
 mod commands;
+mod declared;
 mod exec;
 mod files;
 mod finding;

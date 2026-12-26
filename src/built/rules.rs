@@ -1,6 +1,7 @@
 //! Places where only what a file says decides whether it matters. Each rule
 //! reads the lines the program reading the file would act on.
 
+use super::declared;
 use super::finding::Level;
 use super::finding::Level::{Notice, Suspicious};
 use super::lines::readings;
@@ -56,7 +57,7 @@ macro_rules! rule {
     };
 }
 
-const RULES: [Rule; 10] = [
+const RULES: [Rule; 11] = [
     rule!(
         "udev-command",
         "runs a command when a device appears",
@@ -76,6 +77,14 @@ const RULES: [Rule; 10] = [
         "creates sensitive files at boot",
         false,
         |path| in_etc_or_lib(path, "tmpfiles.d/"),
+        tmpfiles
+    ),
+    rule!(
+        "tmpfiles",
+        "creates sensitive files at login",
+        false,
+        |path| path.starts_with("etc/user-tmpfiles.d/")
+            || path.starts_with("usr/share/user-tmpfiles.d/"),
         tmpfiles
     ),
     rule!(
@@ -187,62 +196,12 @@ fn preset(text: &str) -> Option<Hit> {
     })
 }
 
-/// Files that grant access or run code, and modes that set the privilege bits.
 fn tmpfiles(text: &str) -> Option<Hit> {
-    first(text, Suspicious, |line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let [kind, path, rest @ ..] = &fields[..] else {
-            return false;
-        };
-        let privileged = rest.first().is_some_and(|mode| privileged_mode(kind, mode));
-        privileged || (kind.starts_with(WRITING) && sensitive(path))
-    })
+    first(text, Suspicious, declared::tmpfiles)
 }
 
-/// The tmpfiles types that put something at a path.
-const WRITING: [char; 7] = ['f', 'F', 'w', 'L', 'C', 'c', 'p'];
-
-fn sensitive(path: &str) -> bool {
-    const SENSITIVE: [&str; 14] = [
-        "/etc/ld.so",
-        "/etc/sudoers",
-        "/etc/passwd",
-        "/etc/shadow",
-        "/etc/group",
-        "/etc/profile",
-        "/etc/systemd",
-        "/etc/cron",
-        "/etc/pam.d",
-        "/etc/ssh",
-        "/etc/polkit-1",
-        "/etc/udev",
-        "/root",
-        "/home",
-    ];
-    SENSITIVE.iter().any(|place| path.starts_with(place))
-}
-
-/// Four digits starting with setuid or setgid, on a type that makes or changes
-/// a file rather than a directory.
-fn privileged_mode(kind: &str, mode: &str) -> bool {
-    let mode = mode.trim_start_matches(['~', ':']);
-    let bits = mode.len() == 4 && mode.starts_with(['2', '4', '6']);
-    bits && kind.starts_with(['f', 'F', 'z', 'Z', 'C'])
-}
-
-/// A second root account, or an account added to a group that amounts to root.
 fn sysusers(text: &str) -> Option<Hit> {
-    const PRIVILEGED: [&str; 6] = ["root", "wheel", "sudo", "docker", "disk", "kmem"];
-    first(text, Suspicious, |line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        match fields[..] {
-            ["m", _, group, ..] => PRIVILEGED.contains(&group),
-            [kind, name, id, ..] if kind.starts_with('u') => {
-                name != "root" && (id == "0" || id.starts_with("0:") || id.ends_with(":0"))
-            }
-            _ => false,
-        }
-    })
+    first(text, Suspicious, declared::sysusers)
 }
 
 fn modprobe(text: &str) -> Option<Hit> {

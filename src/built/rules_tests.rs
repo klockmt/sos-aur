@@ -88,6 +88,72 @@ fn accounts_that_amount_to_root() {
     );
 }
 
+/// Each is how systemd 263 reads the line, not how it looks.
+#[test]
+fn tmpfiles_fields_are_read_as_systemd_reads_them() {
+    both(
+        "usr/lib/tmpfiles.d/x.conf",
+        &[
+            "f \"/etc/sudoers.d/x\" 0440",
+            "\"f\" /etc/sudoers.d/\"x\" 0440",
+            "f //etc///sudoers.d/./x 0440",
+            "f /etc/sudo\\x65rs.d/x 0440",
+            "f %h/.ssh/authorized_keys 0600",
+            "f %S/../x 0600",
+            "f /x/%Q 0600",
+            "f /x 04755",
+            "f /lib/systemd/system/a.service",
+            "f /etc/xdg/systemd/user/a.service",
+            // The places judged in packages, and the directories above them.
+            "f /etc/pacman.d/hooks/a.hook",
+            "L+ /etc/pacman.d/hooks - - - - /tmp/x",
+            "f /var/spool/cron/root",
+            "f /usr/lib/systemd/system-generators/a",
+            "f /etc/doas.conf",
+            "f /etc/polkit-1",
+            "w /proc/sys/kernel/modprobe - - - - /tmp/x",
+            "z /etc/shadow 0644",
+            "a /etc/sudoers - - - - u:x:rw",
+            "t /usr/bin/x - - - - security.capability=x",
+            "d /etc/sudoers.d 0777",
+            "d /root 0700 nobody",
+            "R /etc/ssh",
+        ],
+        &[
+            "d /var/lib/%m 0755 root root",
+            "f \"/var/lib/x y\" 0644",
+            "f %t/x 0644",
+            "f /usr/share/x/100%% 0644",
+            "q /home 0755 - - -",
+            "d /etc/sudoers.d 0750 root root",
+            "x /etc/ssh",
+            "d %C/x - - - 1d",
+        ],
+    );
+    both(
+        "usr/share/user-tmpfiles.d/x.conf",
+        &["L %h/.config/autostart/a - - - - /x"],
+        &["d %h/.local/share/x 0755"],
+    );
+}
+
+#[test]
+fn sysusers_fields_are_read_as_systemd_reads_them() {
+    both(
+        "usr/lib/sysusers.d/x.conf",
+        &[
+            "\"m\" x \"wh\"eel",
+            "u x -:wheel",
+            "u x 914:root",
+            "u x -:r\\x6fot",
+            "u x /etc/shadow",
+            "m x %g",
+            "m x shadow",
+        ],
+        &["u x 55 \"a %h \\t\"", "u x - \"x\" /var/lib/x", "g x 0"],
+    );
+}
+
 #[test]
 fn settings_that_load_or_run_code() {
     both(

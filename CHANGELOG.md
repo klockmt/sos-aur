@@ -91,6 +91,11 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A polkit action is read as XML: a line starting with `#` is no longer
   dropped, and an answer not written out plainly, or behind an entity or
   another encoding, is asked about.
+- tmpfiles.d and sysusers.d fields are read as systemd reads them: quotes,
+  specifiers, doubled slashes and group names no longer hide a sensitive path
+  or a root account, and every place judged in packages counts as sensitive.
+  A backslash or an unknown specifier is asked about. `user-tmpfiles.d` is
+  judged too.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

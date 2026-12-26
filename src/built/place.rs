@@ -169,7 +169,7 @@ const PLACES: [(&str, Route); 65] = [
 ];
 
 /// Directories whose files are read for what they say (`rules`, `units`).
-const READ: [&str; 21] = [
+const READ: [&str; 24] = [
     "etc/udev/rules.d/",
     "usr/lib/udev/rules.d/",
     "etc/tmpfiles.d/",
@@ -191,11 +191,19 @@ const READ: [&str; 21] = [
     "usr/lib/pam.d/",
     "etc/sysctl.conf",
     "etc/ld.so.conf",
+    "etc/environment",
+    "etc/user-tmpfiles.d/",
+    "usr/share/user-tmpfiles.d/",
 ];
 
 fn read_places() -> impl Iterator<Item = &'static str> {
     let places = PLACES.iter().map(|(place, _)| *place);
     places.chain(READ)
+}
+
+/// Whether `path` is a place that is judged, or a directory above one.
+pub fn concerns(path: &str) -> bool {
+    route_of(path).is_some() || read_places().any(|place| place == path) || leads_to(path)
 }
 
 /// Whether something read is `directory` or lies below it.
