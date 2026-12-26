@@ -82,8 +82,10 @@ Otherwise that code could read the user's files and get past the archive checks.
 - Recipe code does not see the home directory, the session, other processes, the
   clone's own `.git` or the user's variables, and nothing it starts outlives the
   call. It cannot change `.SRCINFO`.
-- Its network is its own, through `pasta`: the internet and the local network are
-  reachable, the services and sockets of this machine are not.
+- Its network is its own, through `pasta`, with an `nftables` filter inside it for
+  the addresses `pasta` alone would leave open. The internet and the local network
+  are reachable; the services and sockets of this machine are not, except its
+  nameserver, for DNS only.
 - Directories shared between packages (`PKGDEST`, `SRCDEST` and the like, ccache)
   get one part per package, so a recipe cannot poison another. Only listed and
   declared archives move to the real `PKGDEST`.
@@ -161,10 +163,12 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 
 - Malicious code inside the upstream program, or an official binary already
   compromised, is not detected.
-- Malicious build code can still use the internet and the local network, read the
+- Malicious build code can still use the internet and the local network, reach
+  containers and virtual machines of this machine by their own addresses, read the
   installed-package list, `makepkg.conf` and the installed toolchains, use up CPU,
   memory and disk, and print misleading text. System calls are not filtered.
-- Builds that need the user's own files, `git+ssh` sources, a display, `/dev/kvm`,
+- An address this machine gains during a build is not filtered in that build.
+- Builds that need a proxy on this machine, multicast, the user's own files, `git+ssh` sources, a display, `/dev/kvm`,
   nested sandboxes or package signing fail. Downloads of cargo, Go and npm are
   not kept between runs.
 - Code hidden in encoded or compressed data that the recipe unpacks is found only
