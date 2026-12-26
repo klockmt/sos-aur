@@ -346,7 +346,7 @@ fn replaced(value: &str, operator: &str, vars: &Vars) -> Result<String, String> 
         .next()
         .filter(|first| "/#%".contains(*first));
     let rest = &operator[usize::from(kind.is_some())..];
-    let (pattern, new) = rest.split_once('/').unwrap_or((rest, ""));
+    let (pattern, new) = pattern_and_new(rest, kind);
     let (pattern, new) = (literal(pattern)?, literal(new)?);
     if pattern.contains(['*', '?']) || new.contains('&') {
         return Err("a replacement is not understood".into());
@@ -358,6 +358,16 @@ fn replaced(value: &str, operator: &str, vars: &Vars) -> Result<String, String> 
     };
     vars.spend(places.saturating_mul(new.len()))?;
     Ok(replace(value, kind, pattern, new))
+}
+
+/// The two sides of the `/`. After `//`, a `/` the pattern starts with is part
+/// of it: `${x////}` removes every slash.
+fn pattern_and_new(rest: &str, kind: Option<char>) -> (&str, &str) {
+    let from = usize::from(kind == Some('/') && rest.starts_with('/'));
+    match rest[from..].find('/') {
+        Some(at) => (&rest[..from + at], &rest[from + at + 1..]),
+        None => (rest, ""),
+    }
 }
 
 fn replace(value: &str, kind: Option<char>, pattern: &str, new: &str) -> String {

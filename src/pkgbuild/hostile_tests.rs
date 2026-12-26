@@ -254,3 +254,13 @@ fn an_empty_array_still_has_a_length_and_takes_defaults() {
         "_e=()\n_x=${_e[@]:-evil}\nsource=($_x)\n",
     ]);
 }
+
+#[test]
+fn a_global_replacement_of_a_slash_is_read_as_bash_does() {
+    none_disagree(&[
+        "_u=/a/b//c/\nsource=(\"${_u////}\" \"${_u////X}\")\n",
+        "_u=/a/b//c/\nsource=(\"${_u///}\" \"${_u///b}\" \"${_u///b/Y}\")\n",
+        "_u=/a/b//c/\nsource=(\"${_u/////X}\" \"${_u////a/X}\")\n",
+        "_u=/a/b//c/\nsource=(\"${_u/#//X}\" \"${_u/%//X}\" \"${_u//%//X}\" \"${_u/a//}\")\n",
+    ]);
+}
