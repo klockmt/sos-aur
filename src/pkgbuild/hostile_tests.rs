@@ -225,3 +225,19 @@ fn only_a_return_that_stops_makepkg_is_read_past() {
         "source=(a)\nreturn -- 0\nsource=(b)\n",
     ]);
 }
+
+#[test]
+fn a_whole_array_is_sliced_and_dropped_as_one() {
+    none_disagree(&[
+        "_a=(evil good)\nsource=(\"${_a[@]:1}\")\n",
+        "_a=(evil good)\nsource=(\"${_a[*]:1}\")\n",
+        "_a=(evil good)\nsource=(${_a[@]::1})\n",
+        "_e=()\nsource=(\"${_e[@]}${_e[@]}\")\n",
+        "_e=()\nsource=(\"${_e[@]}\"\"${_e[@]}\" x)\n",
+        "_a=(aa ba)\nsource=(\"${_a[@]/#/p-}\" \"${_a[@]%a}\")\n",
+        "_s=''\nsource=(\"${_s[@]}\" x)\n",
+        "_e=()\nsource=(\"${_e[@]}\" x)\n",
+        "_e=()\nsource=(\"\"${_e[@]} x)\n",
+        "_e=()\nsource=(\"${_e[@]}\"\"\" x)\n",
+    ]);
+}

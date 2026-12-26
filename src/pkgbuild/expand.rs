@@ -39,7 +39,7 @@ pub fn array(words: &[Word], vars: &Vars) -> Result<Vec<String>, String> {
 
 /// The words one word of an array turns into.
 fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
-    if empty_list(word, vars) {
+    if only_an_empty_list(word, vars) {
         return Ok(Vec::new());
     }
     let mut fields = vec![String::new()];
@@ -59,25 +59,42 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
             }
         }
     }
-    // An unquoted expansion of nothing leaves no word behind.
-    if !quoted_somewhere && fields == [""] {
-        fields.clear();
+    if fields == [""] {
+        return nothing_left(word, quoted_somewhere, vars);
     }
     Ok(fields)
 }
 
-/// `"${empty[@]}"`, which is no word at all.
-fn empty_list(word: &Word, vars: &Vars) -> bool {
-    let mut lists = 0;
-    let only_empty = word.iter().all(|part| match part {
-        Part::Text { text, .. } => text.is_empty(),
-        Part::Param { of, .. } => {
-            lists += 1;
-            of.subscript == Subscript::All
-                && parameter(of, vars).is_ok_and(|(values, _)| values.is_empty())
+/// What a word that expanded to nothing leaves behind: unquoted, no word.
+/// Quoted, one empty word, except that bash has its own rules beside an empty
+/// `[@]`.
+fn nothing_left(word: &Word, quoted: bool, vars: &Vars) -> Result<Vec<String>, String> {
+    if !quoted {
+        return Ok(Vec::new());
+    }
+    if word.iter().any(|part| is_empty_list(part, vars)) {
+        return Err("an empty array is expanded beside something else".into());
+    }
+    Ok(vec![String::new()])
+}
+
+/// `"${empty[@]}"` and nothing more, which is no word at all. The lexer puts
+/// an empty text where a quote opens.
+fn only_an_empty_list(word: &Word, vars: &Vars) -> bool {
+    matches!(
+        &word[..],
+        [Part::Text { text, quoted: true }, list @ Part::Param { quoted: true, .. }]
+            if text.is_empty() && is_empty_list(list, vars)
+    )
+}
+
+fn is_empty_list(part: &Part, vars: &Vars) -> bool {
+    match part {
+        Part::Param { of, .. } if of.subscript == Subscript::All => {
+            parameter(of, vars).is_ok_and(|(values, _)| values.is_empty())
         }
-    });
-    only_empty && lists == 1
+        _ => false,
+    }
 }
 
 /// `"${name[*]}"` is one word.
@@ -199,6 +216,10 @@ fn parameter(of: &Expansion, vars: &Vars) -> Result<(Vec<String>, bool), String>
         .ok_or_else(|| format!("${} is not set in the PKGBUILD", of.name))?
         .elements()?;
     let (chosen, many) = select(elements, of.subscript);
+    // Of a whole array bash takes elements, not characters.
+    if many && matches!(of.operator, Operator::Substring(..)) {
+        return Err("a substring of a whole array is not worked out".into());
+    }
     let changed = chosen.iter().map(|one| apply(one, &of.operator, vars));
     Ok((changed.collect::<Result<_, _>>()?, many))
 }
