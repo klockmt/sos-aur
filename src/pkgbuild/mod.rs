@@ -3,6 +3,7 @@
 //! grammar reads that. `.SRCINFO` gives the same facts as the AUR shows them,
 //! but makepkg never reads it.
 
+mod bracket;
 mod commands;
 mod expand;
 mod lexer;

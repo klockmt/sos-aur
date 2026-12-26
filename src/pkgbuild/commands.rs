@@ -4,7 +4,7 @@
 use std::slice;
 
 use super::expand;
-use super::lexer::{Part, Token, Word};
+use super::lexer::{Part, Word};
 use super::param::{Expansion, Operator, Subscript};
 use super::vars::{Assigned, Value};
 use super::walk::Walker;
@@ -101,29 +101,6 @@ impl Walker<'_> {
         };
         self.vars.set(name, value);
         Ok(())
-    }
-
-    /// Up to the closing bracket. Numeric comparisons and `-v` evaluate their
-    /// operands as code.
-    pub(super) fn test(&mut self, open: &str) -> Result<(), Failure> {
-        let (close, evaluating): (_, &[&str]) = match open {
-            "[[" => (
-                "]]",
-                &["-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-v", "-R"],
-            ),
-            _ => ("]", &["-v", "-R"]),
-        };
-        loop {
-            match self.token()? {
-                Token::Word(word) if plain(&word) == Some(close) => return Ok(()),
-                Token::Word(word) if plain(&word).is_some_and(|w| evaluating.contains(&w)) => {
-                    return unreadable("a condition can run a command".into());
-                }
-                Token::Word(_) => {}
-                Token::Op("(" | ")" | "&&" | "||" | "<" | ">" | "|" | "\n") if open == "[[" => {}
-                other => return unreadable(format!("it has {other:?} in a condition")),
-            }
-        }
     }
 }
 

@@ -38,7 +38,9 @@ pub enum Operator {
     },
     /// What follows the first `/`.
     Replace(String),
-    /// Harmless, and not worked out: `:+`, `#name`, `!name[@]`.
+    /// `#name` and `#name[@]`: always one number.
+    Length,
+    /// Harmless, and not worked out: `:+`, `!name[@]`.
     Other,
 }
 
@@ -111,15 +113,15 @@ fn length_or_keys(inner: &str) -> Option<Expansion> {
     let (name, rest) = split_name(rest);
     let (subscript, rest) = subscript(rest)?;
     let whole = matches!(subscript, Subscript::All | Subscript::Joined);
-    let known = match kind {
-        "#" => true,
-        "!" => whole,
-        _ => false,
+    let operator = match kind {
+        "#" => Operator::Length,
+        "!" if whole => Operator::Other,
+        _ => return None,
     };
-    (known && rest.is_empty() && is_variable(name)).then(|| Expansion {
+    (rest.is_empty() && is_variable(name)).then(|| Expansion {
         name: name.into(),
         subscript,
-        operator: Operator::Other,
+        operator,
     })
 }
 

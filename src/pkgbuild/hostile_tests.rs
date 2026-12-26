@@ -136,3 +136,24 @@ fn an_expansion_that_assigns_is_seen_wherever_it_is() {
         "if [[ -z x ]]; then : ${_x:=evil}; fi\nsource=(\"good$_x\")\n",
     ]);
 }
+
+#[test]
+fn a_test_cannot_evaluate_its_operands() {
+    for case in [
+        "[ '-v' 'x[source=1]' ]\nsource=(good)\n",
+        "[ \"-v\" 'x[source=1]' ]\nsource=(good)\n",
+        "_o=-v\n[ $_o 'x[source=1]' ]\nsource=(good)\n",
+        "_o=-v\n[ \"$_o\" 'x[source=1]' ]\nsource=(good)\n",
+        "_o=(-v 'x[source=1]')\n[ \"${_o[@]}\" ]\nsource=(good)\n",
+        "_o='-v x[source=1]'\n[ $_o ]\nsource=(good)\n",
+        "[ * ]\nsource=(good)\n",
+    ] {
+        let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+        fs::write(dir.path().join("PKGBUILD"), case).expect("write");
+        let found = read(dir.path(), &SystemRunner::from_env(), "x86_64");
+        assert!(
+            matches!(found, Err(Failure::Unreadable(_))),
+            "{case:?}: {found:?}"
+        );
+    }
+}
