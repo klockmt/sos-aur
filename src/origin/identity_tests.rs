@@ -106,3 +106,18 @@ fn an_installed_version_is_what_a_later_one_is_compared_with() {
         assert_eq!(ids(&identity), ["origin-changed"]);
     }
 }
+
+#[test]
+fn a_home_arch_names_elsewhere_is_said() {
+    let mut identity = from(&["https://downloads.example/x"]);
+    identity.home = Some(place("https://downloads.example"));
+    identity.arch = arch("https://tool.example");
+    assert!(identity.doubts().is_empty());
+    let basis = identity.basis();
+    assert!(
+        basis.ends_with("; Arch's own package tool names tool.example instead"),
+        "{basis}"
+    );
+    identity.arch = arch("https://downloads.example");
+    assert!(!identity.basis().contains("instead"));
+}

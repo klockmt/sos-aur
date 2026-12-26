@@ -118,9 +118,21 @@ impl Identity {
             return "the same origin as the version installed before".into();
         }
         let all = |home: &Place| self.programs.iter().all(|p| home.covers(p));
-        if let Some((name, _)) = self.arch_home().filter(|(_, home)| all(home)) {
-            return format!("the home that Arch's own package {name} names");
+        match self.arch_home() {
+            Some((name, home)) if all(&home) => {
+                format!("the home that Arch's own package {name} names")
+            }
+            Some((name, home)) => format!(
+                "{}; Arch's own package {name} names {home} instead",
+                self.own_word()
+            ),
+            None => self.own_word(),
         }
+    }
+
+    /// What rests on the recipe alone.
+    fn own_word(&self) -> String {
+        let all = |home: &Place| self.programs.iter().all(|p| home.covers(p));
         let unconfirmed = "nothing independent of the recipe confirms it is the program's own";
         match &self.home {
             Some(home) if all(home) => format!("named by the recipe's own url=; {unconfirmed}"),
