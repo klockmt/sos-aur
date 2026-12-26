@@ -165,7 +165,9 @@ EOF
     expect_status 0
     expect_version bad 1-1
     expect_report_lacks bad HIDDEN-PAYLOAD
-    expect_report_lacks bad 'ref:'
+    # What it finds at .git is a blank repository, not the clone's.
+    expect_report_lacks bad 'refs/heads/master'
+    expect_report_lacks bad '[remote'
     local repo=$clones/bad
     [[ -d $repo/.git && ! -L $repo/.git ]] || fail ".git was replaced"
     [[ ! -e $repo/.git/hooks/post-checkout ]] || fail "a hook was planted"

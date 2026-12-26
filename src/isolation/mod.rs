@@ -240,6 +240,7 @@ fn plan(
     Ok(Plan {
         clone: request.clone.to_path_buf(),
         git: guard.git(),
+        blank_git: private.blank_git,
         etc: java_directories()?,
         read_only,
         writable,

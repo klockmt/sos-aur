@@ -217,3 +217,14 @@ build_rustup_home() {
     expect_report_has good frozen
     expect_report_lacks good "$HOME/work"
 }
+
+# Go and other tools stamp a version from the git directory above the sources.
+# The clone's one must read as a repository, or they stop the build.
+build_version_stamp() {
+    use_shim "$installed"
+    adds good 'build() { cd "$srcdir" && git status --porcelain >/dev/null && echo stamped >"$startdir/report"; touch "$startdir/.git/planted" 2>/dev/null || echo frozen >>"$startdir/report"; }'
+    run_paru -S --noconfirm good
+    expect_status 0
+    expect_report_has good stamped
+    expect_report_has good frozen
+}

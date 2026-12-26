@@ -4,6 +4,7 @@ fn plan() -> Plan {
     Plan {
         clone: "/home/u/clone/pkg".into(),
         git: GitEntry::Directory,
+        blank_git: "/run/blank-git".into(),
         etc: vec!["java-openjdk".into()],
         read_only: vec![Bind::new("/s/passwd", "/etc/passwd")],
         writable: vec![Bind::new("/s/home", HOME)],
@@ -56,7 +57,7 @@ fn git_is_covered_after_the_clone() {
     let line = words(&plan);
     let clone = line.find("--bind /home/u/clone/pkg").expect("clone");
     let hidden = line
-        .find("--tmpfs /home/u/clone/pkg/.git --remount-ro /home/u/clone/pkg/.git")
+        .find("--ro-bind /run/blank-git /home/u/clone/pkg/.git")
         .expect("hidden");
     assert!(clone < hidden);
     plan.git = GitEntry::File;

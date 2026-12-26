@@ -30,6 +30,8 @@ pub struct Private {
     pub environment: Vec<(OsString, OsString)>,
     /// Mounts under the user's directories, for the nesting check.
     pub fixed: Vec<PathBuf>,
+    /// What stands where the clone's `.git` is.
+    pub blank_git: PathBuf,
 }
 
 impl User<'_> {
@@ -44,11 +46,25 @@ impl User<'_> {
 pub fn prepare(dir: &Path, user: &User<'_>) -> io::Result<Private> {
     let home = dir.join("home");
     fs::create_dir_all(&home)?;
-    let mut private = Private::default();
+    let mut private = Private {
+        blank_git: blank_repository(dir)?,
+        ..Private::default()
+    };
     private.writable.push(Bind::new(home, HOME));
     accounts(dir, user, &mut private)?;
     rustup(dir, user, &mut private)?;
     Ok(private)
+}
+
+/// A repository with no commit. Go, for one, stamps a version from the git
+/// directory above the sources, and stops on one git cannot read.
+fn blank_repository(dir: &Path) -> io::Result<PathBuf> {
+    let git = dir.join("blank-git");
+    for name in ["objects", "refs"] {
+        fs::create_dir_all(git.join(name))?;
+    }
+    fs::write(git.join("HEAD"), "ref: refs/heads/sos-aur-blank\n")?;
+    Ok(git)
 }
 
 /// Only the builder, so the host's accounts and hosts file stay out.

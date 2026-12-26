@@ -57,6 +57,20 @@ fn the_accounts_hold_only_the_builder() {
 }
 
 #[test]
+fn the_git_directory_shown_is_a_repository_without_commits() {
+    let fixture = Fixture::new();
+    let dir = fixture.path("pkg");
+    let private = fixture
+        .run(&[], |user| prepare(&dir, user))
+        .expect("prepare");
+    let git = private.blank_git;
+    assert!(git.starts_with(&dir) && !git.starts_with(dir.join("home")));
+    let head = fs::read_to_string(git.join("HEAD")).expect("HEAD");
+    assert_eq!(head, "ref: refs/heads/sos-aur-blank\n");
+    assert!(git.join("objects").is_dir() && git.join("refs").is_dir());
+}
+
+#[test]
 fn rustup_gets_its_own_home_with_the_toolchains_and_no_overrides() {
     let fixture = Fixture::new();
     fixture.file("home/.rustup/toolchains/stable/bin/cargo", "");

@@ -99,6 +99,8 @@ impl Bind {
 pub struct Plan {
     pub clone: PathBuf,
     pub git: GitEntry,
+    /// The repository shown where the clone's `.git` directory is.
+    pub blank_git: PathBuf,
     /// Extra names under /etc, such as the Java ones.
     pub etc: Vec<String>,
     /// Read-only: generated system files, configuration, toolchains.
@@ -177,19 +179,17 @@ fn files(line: &mut Line, plan: &Plan) {
     for bind in &plan.read_only {
         line.bind("--ro-bind", &bind.source, &bind.target);
     }
-    hide_git(line, &plan.clone.join(".git"), plan.git);
+    hide_git(line, plan);
     line.flags(&["--remount-ro", "/"]);
     line.path("--chdir", &plan.clone);
 }
 
-fn hide_git(line: &mut Line, git: &Path, entry: GitEntry) {
-    match entry {
-        GitEntry::Directory => {
-            line.path("--tmpfs", git);
-            line.path("--remount-ro", git);
-        }
+fn hide_git(line: &mut Line, plan: &Plan) {
+    let git = plan.clone.join(".git");
+    match plan.git {
+        GitEntry::Directory => line.bind("--ro-bind", &plan.blank_git, &git),
         // A device on a filesystem that does not allow devices: cannot be opened.
-        GitEntry::File => line.bind("--ro-bind", "/dev/null".as_ref(), git),
+        GitEntry::File => line.bind("--ro-bind", "/dev/null".as_ref(), &git),
     }
 }
 

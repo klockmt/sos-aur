@@ -7,8 +7,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Build isolation: every makepkg call runs inside `bwrap`, now required. Recipe
-  code sees the system directories read-only, its clone without `.git`, and a
-  private HOME that the calls of one package share for one run; not your files,
+  code sees the system directories read-only, its clone with a blank repository
+  in place of `.git`, and a private HOME that the calls of one package share for one run; not your files,
   session, variables or processes. Everything it starts dies with the call.
   Your rustup toolchains are there read-only; a build cannot install one. If
   the sandbox cannot be set up, the package is rejected, and nothing turns it off.
