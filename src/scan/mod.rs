@@ -6,6 +6,7 @@ pub mod disk;
 #[cfg(test)]
 mod fixture;
 pub mod foreign;
+pub mod listed;
 pub mod local;
 pub mod members;
 pub mod survey;
