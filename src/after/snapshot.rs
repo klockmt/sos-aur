@@ -60,8 +60,7 @@ impl Sources {
         let mut walk = walked(&watched);
         self.settle_fish(&mut walk.items);
         let installed = self.pacman.installed()?;
-        let wanted = walk.items.keys().cloned().collect();
-        let owners = self.pacman.owners(&installed, &wanted)?;
+        let owners = self.pacman.owners(&installed, &wanted(&walk.items))?;
         walk.unchecked.extend(self.unchecked.iter().cloned());
         Ok(Snapshot {
             accounts: self.accounts()?,
@@ -131,6 +130,25 @@ fn walked(watched: &[Watched]) -> Walk {
         walk.place(&place.path, place.depth, place.reading());
     }
     walk
+}
+
+/// What to ask pacman about: what was read, and where a link really led.
+fn wanted(items: &BTreeMap<PathBuf, Item>) -> BTreeSet<PathBuf> {
+    let is_link = |path: &Path| {
+        let item = items.get(path);
+        item.is_some_and(|item| matches!(item.kind, Kind::Link { .. }))
+    };
+    let behind = items
+        .keys()
+        .filter(|path| path.ancestors().skip(1).any(is_link));
+    let real = behind.filter_map(|path| real_name(path));
+    items.keys().cloned().chain(real).collect()
+}
+
+/// `path` with the links in its directory followed, which is how pacman lists it.
+pub(super) fn real_name(path: &Path) -> Option<PathBuf> {
+    let dir = fs::canonicalize(path.parent()?).ok()?;
+    Some(dir.join(path.file_name()?))
 }
 
 /// An unreadable record is compared by its bytes, or by their absence.

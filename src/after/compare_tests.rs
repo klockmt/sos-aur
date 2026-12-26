@@ -349,3 +349,25 @@ fn a_file_gone_from_a_package_that_stayed_is_told() {
         ["usr/share/libalpm/hooks/guard.hook untouched guard"]
     );
 }
+
+/// The link itself is as shipped; what a script puts behind it is not.
+#[test]
+fn a_shipped_link_does_not_hide_what_is_written_behind_it() {
+    let system = FakeSystem::new();
+    let found = told(&system, &["evil"], || {
+        system.write("usr/share/evil/shipped.conf", "a");
+        system.link("etc/systemd/system/x.service.d", "../../../usr/share/evil");
+        system.install(
+            "evil-1-1",
+            &[
+                "etc/systemd/system/x.service.d",
+                "usr/share/evil/shipped.conf",
+            ],
+        );
+        system.write("usr/share/evil/later.conf", "b");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        ["etc/systemd/system/x.service.d/later.conf nobody"]
+    );
+}

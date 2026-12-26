@@ -13,7 +13,7 @@ use super::item::{Content, Item, Kind};
 use super::mtree::{self, Shipped};
 use super::pacman::{Pacman, name_of};
 use super::places::{Subject, subject_of};
-use super::snapshot::{Snapshot, Sources};
+use super::snapshot::{Snapshot, Sources, real_name};
 use super::walk;
 use crate::runner::Runner;
 
@@ -74,10 +74,25 @@ impl<'a> Comparison<'a> {
             .filter(|change| !is_record(records.as_deref(), &change.path))
             .collect();
         let listed = self.still_listed(&changes);
-        changes
-            .into_iter()
-            .filter_map(|change| self.entry(change, &listed))
-            .collect()
+        self.told(changes, &listed)
+    }
+
+    /// A link that is told speaks for what is behind it. A silent one does
+    /// not: a script can write there. In path order the link comes first.
+    fn told(&self, changes: Vec<Change>, listed: &BTreeMap<PathBuf, String>) -> Vec<Finding> {
+        let mut links: Vec<PathBuf> = Vec::new();
+        let mut told = Vec::new();
+        for change in changes {
+            if links.iter().any(|link| change.path.starts_with(link)) {
+                continue;
+            }
+            let link = change.moves_a_link().then(|| change.path.clone());
+            if let Some(finding) = self.entry(change, listed) {
+                links.extend(link);
+                told.push(finding);
+            }
+        }
+        told
     }
 
     /// The owners of the paths that are gone.
@@ -124,14 +139,24 @@ impl<'a> Comparison<'a> {
 
     /// `None` when pacman put it there.
     fn owner(&self, path: &Path, item: &Item) -> Option<Owner> {
-        match self.after.owners.get(path) {
+        let listed = self.as_listed(path);
+        match self.after.owners.get(&listed) {
             Some(entry) if self.fresh.contains(entry) => {
-                let shipped = self.shipped(entry, path, path, item);
+                let shipped = self.shipped(entry, &listed, path, item);
                 (!shipped).then(|| Owner::Altered(name_of(entry).into()))
             }
             Some(entry) => Some(Owner::Untouched(name_of(entry).into())),
             None => (!self.left_by_pacman(path, item)).then_some(Owner::Nobody),
         }
+    }
+
+    /// The name a package lists `path` under, when it was read through a link.
+    fn as_listed(&self, path: &Path) -> PathBuf {
+        if self.after.owners.contains_key(path) {
+            return path.into();
+        }
+        let owned = real_name(path).filter(|real| self.after.owners.contains_key(real));
+        owned.unwrap_or_else(|| path.into())
     }
 
     fn owner_of_gone(&self, path: &Path, listed: &BTreeMap<PathBuf, String>) -> Option<Owner> {

@@ -22,7 +22,7 @@ pub fn changes(before: &BTreeMap<PathBuf, Item>, after: &BTreeMap<PathBuf, Item>
         if old == new || is_plain_dir(old, new) || below(&barriers, path) {
             continue;
         }
-        if target(old) != target(new) || closed(new) && !closed(old) {
+        if closed(new) && !closed(old) {
             barriers.push(path.clone());
         }
         changes.push(Change {
@@ -42,6 +42,13 @@ fn is_plain_dir(old: Option<&Item>, new: Option<&Item>) -> bool {
     )
 }
 
+impl Change {
+    /// A link that appeared, went or points elsewhere.
+    pub fn moves_a_link(&self) -> bool {
+        target(self.before.as_ref()) != target(self.after.as_ref())
+    }
+}
+
 fn target(item: Option<&Item>) -> Option<&Path> {
     match &item?.kind {
         Kind::Link { to, .. } => Some(to),
@@ -53,8 +60,7 @@ fn closed(item: Option<&Item>) -> bool {
     matches!(item.map(|item| &item.kind), Some(Kind::Closed(_)))
 }
 
-/// A new or repointed link, or a directory that closed, speaks for what is
-/// below it.
+/// A directory that closed speaks for what it held.
 fn below(barriers: &[PathBuf], path: &Path) -> bool {
     barriers.iter().any(|barrier| path.starts_with(barrier))
 }
@@ -137,16 +143,19 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_link_stands_for_what_is_behind_it() {
-        let new = [
-            ("/d/l", link("/x")),
-            ("/d/l/one", file(1)),
-            ("/d/m", file(1)),
-        ];
-        assert_eq!(differing(&[], &new), ["/d/l", "/d/m"]);
-        // Behind a link that stayed, each file is told.
-        let old = [("/d/l", link("/x"))];
-        let added = [("/d/l", link("/x")), ("/d/l/one", file(1))];
-        assert_eq!(differing(&old, &added), ["/d/l/one"]);
+    fn a_link_moves_when_it_appears_goes_or_points_elsewhere() {
+        let moved = |before: Option<Item>, after: Option<Item>| {
+            let path = "/l".into();
+            Change {
+                path,
+                before,
+                after,
+            }
+            .moves_a_link()
+        };
+        assert!(moved(None, Some(link("/a"))) && moved(Some(link("/a")), None));
+        assert!(moved(Some(link("/a")), Some(link("/b"))));
+        assert!(!moved(Some(link("/a")), Some(link("/a"))));
+        assert!(!moved(Some(file(1)), Some(file(2))));
     }
 }
