@@ -1,0 +1,279 @@
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+
+use super::*;
+use crate::after::attribute::Run;
+use crate::after::fake_system::{FakeGzip, FakeSystem};
+use crate::after::finding::Owner;
+use crate::after::places::Subject;
+use crate::after::snapshot::Snapshot;
+
+/// What is told of the changes `during` makes, with `aur` the AUR packages.
+fn told(system: &FakeSystem, aur: &[&str], during: impl FnOnce()) -> Vec<Finding> {
+    let before = system.take();
+    during();
+    against(system, aur, &before)
+}
+
+fn against(system: &FakeSystem, aur: &[&str], before: &Snapshot) -> Vec<Finding> {
+    let (sources, after) = (system.sources(), system.take());
+    let run = Run {
+        aur: aur.iter().map(|name| (*name).into()).collect(),
+        decided: aur.iter().map(|name| (*name).into()).collect(),
+    };
+    findings(&Comparison::new(&sources, &FakeGzip, before, &after, &run))
+}
+
+/// `path owner` of each entry finding.
+fn entries(system: &FakeSystem, found: &[Finding]) -> Vec<String> {
+    let root = system.root();
+    found
+        .iter()
+        .map(|finding| match finding {
+            Finding::Entry { change, owner, .. } => {
+                let path = change.path.strip_prefix(&root).expect("below");
+                let owner = match owner {
+                    Owner::Nobody => "nobody".into(),
+                    Owner::Altered(name) => format!("altered {name}"),
+                    Owner::Untouched(name) => format!("untouched {name}"),
+                };
+                format!("{} {owner}", path.display())
+            }
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn what_no_package_owns_is_told_when_it_appears_changes_or_goes() {
+    let system = FakeSystem::new();
+    system.write("home/u/.bashrc", "a\n");
+    system.write("etc/cron.d/old", "x");
+    let found = told(&system, &[], || {
+        system.write("etc/cron.d/new", "x");
+        system.append("home/u/.bashrc", "b\n");
+        system.remove("etc/cron.d/old");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        [
+            "etc/cron.d/new nobody",
+            "etc/cron.d/old nobody",
+            "home/u/.bashrc nobody",
+        ]
+    );
+}
+
+#[test]
+fn what_a_package_installed_during_the_run_shipped_is_silent() {
+    let system = FakeSystem::new();
+    system.write("usr/bin/old", "1");
+    system.install("tool-1-1", &["usr/bin/old"]);
+    let found = told(&system, &["tool"], || {
+        system.write("usr/lib/systemd/system/tool.service", "[Service]\n");
+        system.link("usr/bin/link", "old");
+        system.remove("usr/bin/old");
+        let files = ["usr/lib/systemd/system/tool.service", "usr/bin/link"];
+        system.install("tool-2-1", &files);
+        fs::remove_dir_all(system.path("var/lib/pacman/local/tool-1-1")).expect("old");
+    });
+    assert_eq!(found, []);
+}
+
+#[test]
+fn a_shipped_file_that_differs_from_what_was_shipped_is_told() {
+    let system = FakeSystem::new();
+    let found = told(&system, &["tool"], || {
+        system.write("usr/bin/tool", "1");
+        system.write("usr/bin/other", "1");
+        system.install("tool-1-1", &["usr/bin/tool", "usr/bin/other"]);
+        system.append("usr/bin/tool", "2");
+        let setuid = Permissions::from_mode(0o4755);
+        fs::set_permissions(system.path("usr/bin/other"), setuid).expect("chmod");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        ["usr/bin/other altered tool", "usr/bin/tool altered tool"]
+    );
+}
+
+#[test]
+fn a_file_of_a_package_left_alone_is_told_when_changed_or_gone() {
+    let system = FakeSystem::new();
+    system.write("etc/ssh/sshd_config", "a\n");
+    system.write("usr/bin/su", "1");
+    system.install("openssh-1-1", &["etc/ssh/sshd_config", "usr/bin/su"]);
+    let found = told(&system, &[], || {
+        system.append("etc/ssh/sshd_config", "PermitRootLogin yes\n");
+        system.remove("usr/bin/su");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        [
+            "etc/ssh/sshd_config untouched openssh",
+            "usr/bin/su untouched openssh"
+        ]
+    );
+}
+
+#[test]
+fn pacnew_is_silent_only_when_it_is_what_the_package_shipped() {
+    let system = FakeSystem::new();
+    system.write("etc/pacman.d/mirrorlist", "new\n");
+    system.write("etc/cron.d/job", "new\n");
+    let found = told(&system, &[], || {
+        system.install("list-2-1", &["etc/pacman.d/mirrorlist", "etc/cron.d/job"]);
+        system.write("etc/pacman.d/mirrorlist.pacnew", "new\n");
+        system.write("etc/cron.d/job.pacnew", "forged\n");
+    });
+    assert_eq!(entries(&system, &found), ["etc/cron.d/job.pacnew nobody"]);
+}
+
+#[test]
+fn the_keyring_may_change_after_a_keyring_package_from_a_repository() {
+    for (name, aur, silent) in [
+        ("archlinux-keyring-1-1", &[][..], true),
+        ("evil-keyring-1-1", &["evil-keyring"][..], false),
+        ("tool-1-1", &[][..], false),
+    ] {
+        let system = FakeSystem::new();
+        system.write("etc/pacman.d/gnupg/pubring.gpg", "a");
+        let found = told(&system, aur, || {
+            system.install(name, &[]);
+            system.append("etc/pacman.d/gnupg/pubring.gpg", "b");
+        });
+        assert_eq!(found.is_empty(), silent, "{name}: {found:?}");
+    }
+}
+
+#[test]
+fn users_declared_by_a_repository_package_are_silent_and_aur_ones_named() {
+    for (aur, uid, declared) in [(false, 70, None), (true, 70, Some("pg")), (false, 0, None)] {
+        let system = FakeSystem::new();
+        system.write("etc/shadow", "a");
+        system.write("etc/group", "root:x:0:\nwheel:x:998:\n");
+        let names: &[&str] = if aur { &["pg"] } else { &[] };
+        let found = told(&system, names, || {
+            system.write("usr/lib/sysusers.d/pg.conf", "u pg - \"x\"\nm pg wheel\n");
+            system.install("pg-1-1", &["usr/lib/sysusers.d/pg.conf"]);
+            let line = format!("pg:x:{uid}:70::/var/lib/pg:/usr/bin/nologin\n");
+            system.append("etc/passwd", &line);
+            system.write("etc/group", "root:x:0:\nwheel:x:998:pg\n");
+            system.append("etc/shadow", "pg:!*:\n");
+        });
+        let told: Vec<_> = found
+            .iter()
+            .filter_map(|finding| match finding {
+                Finding::Account { declared_by, .. } => Some(declared_by.as_deref()),
+                _ => None,
+            })
+            .collect();
+        let expected: &[Option<&str>] = match (aur, uid) {
+            (true, _) => &[declared, declared],
+            // A user with root's rights is told whoever declares it.
+            (false, 0) => &[None],
+            (false, _) => &[],
+        };
+        assert_eq!(told, expected, "aur={aur} uid={uid}: {found:?}");
+        assert_eq!(told.len(), found.len(), "{found:?}");
+    }
+}
+
+#[test]
+fn a_password_file_changed_alone_is_told_and_so_are_new_rights_on_passwd() {
+    let system = FakeSystem::new();
+    system.write("etc/shadow", "a");
+    let found = told(&system, &[], || system.append("etc/shadow", "b"));
+    assert_eq!(found, [Finding::PasswordFile(system.path("etc/shadow"))]);
+    let found = told(&system, &[], || {
+        let open = Permissions::from_mode(0o666);
+        fs::set_permissions(system.path("etc/passwd"), open).expect("chmod");
+    });
+    assert_eq!(entries(&system, &found), ["etc/passwd nobody"]);
+}
+
+#[test]
+fn a_new_key_is_told_by_fingerprint_and_other_edits_as_a_changed_file() {
+    let system = FakeSystem::new();
+    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let file = "home/u/.ssh/authorized_keys";
+    system.write(file, "");
+    let found = told(&system, &[], || system.append(file, &format!("{key} me\n")));
+    let [Finding::Keys { path, added }] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!((path, added.len()), (&system.path(file), 1));
+    let found = told(&system, &[], || {
+        system.write(file, &format!("no-pty {key}\n"))
+    });
+    assert_eq!(entries(&system, &found), [format!("{file} nobody")]);
+}
+
+#[test]
+fn stored_answers_are_told_when_they_let_more_through() {
+    let system = FakeSystem::new();
+    let record = |maintainer: &str, allowed: bool| {
+        let allowed = allowed.then(|| crate::record::Approval {
+            digest: "d".into(),
+            findings: Vec::new(),
+        });
+        let record = Record {
+            maintainer: Some(maintainer.into()),
+            allowed,
+            ..Record::default()
+        };
+        String::from_utf8(record::to_json(&record)).expect("json")
+    };
+    let at = |base: &str| format!("home/u/.local/state/sos-aur/packages/{base}.json");
+    system.write(&at("mine"), &record("a", false));
+    system.write(&at("other"), &record("a", false));
+    let found = told(&system, &["mine", "fresh"], || {
+        // What admitting a package writes.
+        system.write(&at("mine"), &record("b", false));
+        system.write(&at("fresh"), &record("b", false));
+    });
+    assert_eq!(found, []);
+    let found = told(&system, &["mine"], || {
+        system.write(&at("mine"), &record("b", true));
+        system.write(&at("other"), &record("b", false));
+        system.write(&at("new"), &record("b", false));
+    });
+    let bases: Vec<&str> = found
+        .iter()
+        .filter_map(|finding| match finding {
+            Finding::Stored { base, .. } => Some(base.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bases, ["mine", "new", "other"]);
+    assert_eq!(found.len(), 3, "{found:?}");
+}
+
+#[test]
+fn a_directory_it_cannot_list_is_said_to_have_changed() {
+    let system = FakeSystem::new();
+    system.dir("etc/sudoers.d");
+    let closed = system.path("etc/sudoers.d");
+    let close = || fs::set_permissions(&closed, Permissions::from_mode(0o000)).expect("chmod");
+    let open = || fs::set_permissions(&closed, Permissions::from_mode(0o700)).expect("chmod");
+    close();
+    // Root lists everything, so this only holds for another user.
+    if fs::read_dir(&closed).is_ok() {
+        return;
+    }
+    let found = told(&system, &["tool"], || {
+        open();
+        system.write("etc/sudoers.d/tool", "x");
+        system.install("tool-1-1", &["etc/sudoers.d/tool"]);
+        close();
+    });
+    open();
+    assert_eq!(
+        found,
+        [Finding::Closed {
+            subject: Subject::Sudo,
+            path: closed.clone(),
+            ships: vec!["tool".into()],
+        }]
+    );
+}

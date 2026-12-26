@@ -1,0 +1,41 @@
+use super::*;
+use crate::after::fake_system::FakeSystem;
+
+#[test]
+fn reads_places_users_keys_records_and_owners() {
+    let system = FakeSystem::new();
+    system.write("etc/cron.d/x", "x");
+    system.write("home/u/.ssh/authorized_keys", "nonsense\n");
+    system.write("home/u/.local/state/sos-aur/packages/a.json", "not json");
+    system.install("cron-1-1", &["etc/cron.d/x"]);
+    let found = system.take();
+    let cron = system.path("etc/cron.d/x");
+    assert!(found.items.contains_key(&cron));
+    assert_eq!(
+        found.owners.get(&cron).map(String::as_str),
+        Some("cron-1-1")
+    );
+    assert_eq!(found.accounts.users.len(), 1);
+    let keys = &found.keys[&system.path("home/u/.ssh/authorized_keys")];
+    assert_eq!(keys.strange, 1);
+    assert_eq!(found.stored.keys().collect::<Vec<_>>(), ["a"]);
+    assert_eq!(found.installed.len(), 1);
+    assert_eq!(found.marker, system.pacman().marker());
+}
+
+#[test]
+fn without_users_or_a_database_there_is_no_snapshot() {
+    let system = FakeSystem::new();
+    system.remove("etc/passwd");
+    let error = system.sources().take().expect_err("no passwd");
+    assert!(error.contains("etc/passwd"), "{error}");
+    let system = FakeSystem::new();
+    let mut sources = system.sources();
+    sources.pacman.database = system.path("nowhere");
+    assert!(sources.take().is_err());
+}
+
+#[test]
+fn an_unparsable_record_is_compared_by_its_bytes() {
+    assert_ne!(stored(b"one").grants, stored(b"two").grants);
+}

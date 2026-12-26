@@ -9,6 +9,7 @@ mod format;
 mod header;
 mod mtree;
 mod names;
+pub(crate) use names::unescaped;
 mod pax;
 mod tar;
 

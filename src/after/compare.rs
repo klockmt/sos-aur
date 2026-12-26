@@ -1,0 +1,158 @@
+//! Everything that differs between the two snapshots: entries, users, keys and
+//! sos-aur's own records.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+
+use super::accounts::AccountChange;
+use super::attribute::Comparison;
+use super::finding::Finding;
+use super::pacman::name_of;
+use crate::record::{self, Record};
+
+/// Users and memberships declared by `sysusers.d` files, with the package.
+#[derive(Debug, Default)]
+struct Declared {
+    users: BTreeMap<String, String>,
+    members: BTreeMap<(String, String), String>,
+}
+
+/// In the order of the report.
+pub fn findings(comparison: &Comparison<'_>) -> Vec<Finding> {
+    let mut found = keys(comparison);
+    let with_keys: BTreeSet<_> = found
+        .iter()
+        .filter_map(|finding| match finding {
+            Finding::Keys { path, .. } => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    let entries = comparison.entries().into_iter().filter(|finding| {
+        !matches!(finding, Finding::Entry { change, .. } if with_keys.contains(&change.path))
+    });
+    found.extend(entries);
+    found.extend(accounts(comparison));
+    found.extend(stored(comparison));
+    found.sort_by_key(Finding::subject);
+    found
+}
+
+/// The files that gained a key; other changes to them are told as entries.
+fn keys(comparison: &Comparison<'_>) -> Vec<Finding> {
+    let (before, after) = (&comparison.before.keys, &comparison.after.keys);
+    after
+        .iter()
+        .filter_map(|(path, keys)| {
+            let old = before.get(path).map(|keys| &keys.fingerprints);
+            let added: Vec<String> = keys
+                .fingerprints
+                .iter()
+                .filter(|print| old.is_none_or(|old| !old.contains(*print)))
+                .cloned()
+                .collect();
+            (!added.is_empty()).then(|| Finding::Keys {
+                path: path.clone(),
+                added,
+            })
+        })
+        .collect()
+}
+
+/// A repository package's own users are expected; an AUR package's are told.
+fn accounts(comparison: &Comparison<'_>) -> Vec<Finding> {
+    let declared = declared(comparison);
+    let by = |package: Option<&String>| match package {
+        Some(name) if comparison.run.aur.contains(name) => Some(Some(name.clone())),
+        Some(_) => None,
+        None => Some(None),
+    };
+    let changes = comparison
+        .before
+        .accounts
+        .changes(&comparison.after.accounts);
+    changes
+        .into_iter()
+        .filter_map(|change| {
+            let declared_by = match &change {
+                AccountChange::NewUser(user) if user.uid != 0 => {
+                    by(declared.users.get(&user.name))?
+                }
+                AccountChange::NewMember { group, user } => {
+                    by(declared.members.get(&(group.clone(), user.clone())))?
+                }
+                _ => None,
+            };
+            Some(Finding::Account {
+                change,
+                declared_by,
+            })
+        })
+        .collect()
+}
+
+fn declared(comparison: &Comparison<'_>) -> Declared {
+    let mut declared = Declared::default();
+    let pacman = comparison.pacman();
+    let dir = pacman.root.join("usr/lib/sysusers.d");
+    for entry in &comparison.fresh {
+        let files = pacman.listed(entry);
+        for file in files.iter().filter(|file| file.parent() == Some(&*dir)) {
+            declare(&mut declared, name_of(entry), file);
+        }
+    }
+    declared
+}
+
+fn declare(declared: &mut Declared, package: &str, file: &Path) {
+    // One that cannot be read declares nothing, so its users are told.
+    let text = fs::read_to_string(file).unwrap_or_default();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[..] {
+            ["u" | "u!", user, ..] => {
+                declared.users.insert(user.into(), package.into());
+            }
+            ["m", user, group, ..] => {
+                let member = (group.into(), user.into());
+                declared.members.insert(member, package.into());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// An answer or an `allow` that appeared, or a record that was changed for a
+/// package this run did not decide on.
+fn stored(comparison: &Comparison<'_>) -> Vec<Finding> {
+    let Some(dir) = comparison.sources.records() else {
+        return Vec::new();
+    };
+    let (before, after) = (&comparison.before.stored, &comparison.after.stored);
+    let bases: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    let nothing: [u8; 32] = Sha256::digest(record::to_json(&Record::default())).into();
+    bases
+        .into_iter()
+        .filter(|base| {
+            let decided = comparison.run.decided.contains(*base);
+            match (before.get(*base), after.get(*base)) {
+                (Some(old), Some(new)) => {
+                    old.grants != new.grants || (!decided && old.trust != new.trust)
+                }
+                (None, Some(new)) => !decided || new.grants != nothing,
+                (Some(_), None) => true,
+                (None, None) => false,
+            }
+        })
+        .map(|base| Finding::Stored {
+            base: base.clone(),
+            path: dir.join(format!("{base}.json")),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "compare_tests.rs"]
+mod tests;

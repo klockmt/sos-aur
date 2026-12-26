@@ -136,6 +136,9 @@ const PLACES: &[Place] = &[
     tree("etc/security", Login),
     file("etc/environment", Login),
     file("etc/nsswitch.conf", Login),
+    // Their entries are compared as users; here only mode and owner.
+    file("etc/passwd", Subject::Accounts),
+    file("etc/group", Subject::Accounts),
     file("etc/shadow", Subject::Accounts),
     file("etc/gshadow", Subject::Accounts),
     tree("etc/userdb", Subject::Accounts),

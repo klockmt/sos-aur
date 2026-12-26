@@ -3,10 +3,16 @@
 //! reports.
 
 pub mod accounts;
+pub mod attribute;
+pub mod compare;
+pub mod diff;
 #[cfg(test)]
 mod fake_system;
+pub mod finding;
 pub mod item;
 pub mod keys;
+mod mtree;
 pub mod pacman;
 pub mod places;
+pub mod snapshot;
 pub mod walk;

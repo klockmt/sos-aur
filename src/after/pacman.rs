@@ -1,6 +1,7 @@
 //! What pacman itself knows, read without root and never through its lock.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
@@ -95,6 +96,20 @@ impl Pacman {
             }
         }
         Ok(owners)
+    }
+
+    /// What `entry` lists as its own.
+    pub fn listed(&self, entry: &str) -> Vec<PathBuf> {
+        let list = self.database.join("local").join(entry).join("files");
+        let text = fs::read(list).unwrap_or_default();
+        files(&text)
+            .map(|name| self.root.join(OsStr::from_bytes(name)))
+            .collect()
+    }
+
+    /// The manifest pacman keeps for `entry`.
+    pub fn manifest(&self, entry: &str) -> PathBuf {
+        self.database.join("local").join(entry).join("mtree")
     }
 
     /// The snapshots snap-pac reported in the log after `offset`, the first of
