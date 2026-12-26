@@ -126,7 +126,7 @@ impl Logins<'_> {
     fn risk<'a>(&self, lines: &'a [Line], known: &[Line]) -> Option<(&'static str, &'a Line)> {
         let firm = decided(lines);
         let by_line = lines.iter().find_map(|line| {
-            let what = self.why(line, firm, known.iter().any(|old| line.same(old)))?;
+            let what = self.why(line, firm, unchanged(lines, known, &line.kind))?;
             Some((what, line))
         });
         by_line.or_else(|| Some((NO_PASSWORD, unchecked(lines)?)))
@@ -146,7 +146,8 @@ impl Logins<'_> {
         self.loads(line, firm, known)
     }
 
-    /// `known` says that the installed version has this very line.
+    /// `known` says that the installed version has this line, with the same
+    /// others of its type around it.
     fn loads(&self, line: &Line, firm: bool, known: bool) -> Option<&'static str> {
         let Some(path) = module_path(&line.module) else {
             return Some("loads a login module from an unusual place");
@@ -244,10 +245,9 @@ impl Line {
         DECIDES.contains(&name)
     }
 
-    /// Whether libpam does the same for both, however they are written.
-    fn same(&self, other: &Self) -> bool {
-        let parts = |line: &Self| (line.kind.clone(), line.control.clone(), line.module.clone());
-        parts(self) == parts(other) && self.arguments == other.arguments
+    /// What libpam acts on, however the line is written.
+    fn parts(&self) -> (&str, &str, &[String]) {
+        (&self.control, &self.module, &self.arguments)
     }
 }
 
@@ -304,6 +304,15 @@ fn word(rest: &mut &str) -> String {
     }
     *rest = "";
     word
+}
+
+/// Whether both files have the same lines of `kind`, in the same order.
+fn unchanged(new: &[Line], installed: &[Line], kind: &str) -> bool {
+    fn stack<'a>(lines: &'a [Line], kind: &str) -> impl Iterator<Item = &'a Line> {
+        lines.iter().filter(move |line| line.kind == kind)
+    }
+    let new = stack(new, kind).map(Line::parts);
+    new.eq(stack(installed, kind).map(Line::parts))
 }
 
 fn auth(lines: &[Line]) -> impl Iterator<Item = &Line> {

@@ -270,6 +270,26 @@ fn a_new_or_changed_line_for_an_own_module_still_asks() {
     }
 }
 
+/// A line that stays the same can still open the stack from another place in it.
+#[test]
+fn moving_repeating_or_adding_a_line_of_the_same_type_asks() {
+    let old =
+        "auth required pam_unix.so\nauth sufficient pam_mine.so\nsession required pam_unix.so\n";
+    let installed = holding(old);
+    for new in [
+        "auth sufficient pam_mine.so\nauth required pam_unix.so\n",
+        "auth required pam_unix.so\nauth sufficient pam_mine.so\nauth sufficient pam_mine.so\n",
+        "auth required pam_unix.so\nauth required pam_env.so\nauth sufficient pam_mine.so\n",
+        "auth sufficient pam_mine.so\n",
+    ] {
+        assert_eq!(updated(new, &installed), 1, "{new:?}");
+    }
+    // Lines of another type do not move an `auth` line.
+    let new =
+        "session required pam_env.so\nauth required pam_unix.so\nauth sufficient pam_mine.so\n";
+    assert_eq!(updated(new, &installed), 0);
+}
+
 #[test]
 fn an_own_module_asks_unless_both_files_are_owned_and_readable() {
     for owned in [&[MINE][..], &[OWN_MODULE], &[]] {

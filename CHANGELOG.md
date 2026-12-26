@@ -87,7 +87,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   package's stack. So is a new module that installed PAM files already name,
   and an `auth` stack in which no module checks anyone.
   An update is not asked about a line that loads the package's own module when
-  the installed file has that line already.
+  the installed file has the same lines of that type, in the same order.
 - A link in a built archive is judged as what it leads to wherever something
   is read: a directory that is a symlink, or a hard link in a place that runs,
   hides nothing any more. One that leads out of the package is suspicious.
