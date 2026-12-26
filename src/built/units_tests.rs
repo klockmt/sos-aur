@@ -82,3 +82,27 @@ fn every_directory_systemd_loads_units_from_counts() {
     let report = judged(&[file("usr/share/systemd/user/b.service.d/x.conf", "x")]);
     assert_eq!(ids(&report), ["unit-drop-in"]);
 }
+
+#[test]
+fn a_unit_under_a_name_that_is_already_wanted_is_asked_about() {
+    for name in [
+        "display-manager.service",
+        "plymouth-start.service",
+        "dbus-org.freedesktop.resolve1.service",
+    ] {
+        let path = format!("usr/lib/systemd/system/{name}");
+        for entry in [file(&path, "x"), link(&path, Kind::Symlink, "a.service")] {
+            assert_eq!(ids(&judged(&[entry])), ["wanted-name"], "{name}");
+        }
+    }
+    let report = judged(&[
+        file("usr/lib/systemd/system/a.service", "x"),
+        file("usr/lib/systemd/user/display-manager.service", "x"),
+        link(
+            "usr/lib/systemd/system/display-manager.service",
+            Kind::Symlink,
+            "/dev/null",
+        ),
+    ]);
+    assert_eq!(report, Report::default());
+}

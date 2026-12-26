@@ -78,8 +78,23 @@ pub fn judge(
     }
     match directory.strip_suffix(".d") {
         Some(changed) if file.ends_with(".conf") => drop_in(unit, changed, own, found),
-        _ => overriding(unit, found),
+        _ => overriding(unit, found) || (directory.is_empty() && wanted(unit, file, found)),
     }
+}
+
+/// Names systemd's own units want, or D-Bus activates, while no unit of that
+/// name is installed: whatever takes one starts without being enabled.
+fn wanted(unit: &Unit<'_>, name: &str, found: &mut Found) -> bool {
+    let activated = name.starts_with("dbus-org.") && name.ends_with(".service");
+    let pulled = matches!(name, "display-manager.service" | "plymouth-start.service");
+    let system = unit.path.starts_with("usr/lib/systemd/system/");
+    if !system || !(activated || pulled) || unit.entry.link == "/dev/null" {
+        return false;
+    }
+    let what = "ships a unit under a name that starts without being enabled";
+    let evidence = content(unit.entry);
+    found.add(Level::Suspicious, "wanted-name", what, unit.path, &evidence);
+    true
 }
 
 /// `/etc` is the administrator's: a unit there wins over the packaged one.

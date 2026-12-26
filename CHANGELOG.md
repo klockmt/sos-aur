@@ -96,6 +96,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or a root account, and every place judged in packages counts as sensitive.
   A backslash or an unknown specifier is asked about. `user-tmpfiles.d` is
   judged too.
+- A system unit named `display-manager.service`, `plymouth-start.service` or
+  `dbus-org.*.service` is suspicious: something installed already wants it, so
+  it starts without being enabled.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

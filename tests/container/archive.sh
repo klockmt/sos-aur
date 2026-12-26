@@ -42,6 +42,7 @@ publish_kinds() {
         "$(put usr/bin/k-suid 4755)" "$(put usr/bin/k-sgid 2755)"
         "$(put usr/bin/k-caps 755); setcap cap_net_raw=ep usr/bin/k-caps"
         "$(put $units/k.service); $(points $units/multi-user.target.wants/k.service ../k.service)"
+        "$(put $units/display-manager.service)"
         "$(text usr/lib/systemd/system-preset/90-k.preset 'enable k.service')"
         "$(text usr/share/libalpm/hooks/k.hook "$hook")"
         # pacman reads a hooks directory that is a link.
@@ -73,6 +74,7 @@ expect_each_kind() {
         '[capability] kinds: gets file capabilities: usr/bin/k-caps' \
         '[enabled-unit] kinds: enables a service by itself: usr/lib/systemd/system/multi-user.target.wants/k.service' \
         '[preset] kinds: enables services by preset: usr/lib/systemd/system-preset/90-k.preset' \
+        '[wanted-name] kinds: ships a unit under a name that starts without being enabled' \
         '[pacman-hook] kinds: adds a pacman hook: usr/share/libalpm/hooks/k.hook' \
         '[pacman-hook] kinds: adds a pacman hook: etc/pacman.d/hooks/l.hook' \
         'Exec = /usr/bin/true --hook-one, sha256' \
