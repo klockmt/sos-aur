@@ -3,7 +3,10 @@
 //! reports.
 
 pub mod accounts;
+#[cfg(test)]
+mod fake_system;
 pub mod item;
 pub mod keys;
+pub mod pacman;
 pub mod places;
 pub mod walk;
