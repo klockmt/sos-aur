@@ -92,7 +92,10 @@ impl Walker<'_> {
         // What the environment holds under another name is unknown.
         let known = !conditional && name.starts_with('_') && !word.contains(['$', '~']);
         let value = match (known, empty) {
-            (false, _) => Value::Unknown(format!("${name} may come from the environment")),
+            (false, empty) => Value::Unknown {
+                why: format!("${name} may come from the environment"),
+                array: empty.is_some_and(|all| all.len() > 1),
+            },
             (true, Some(mut all)) if all.len() > 1 => {
                 all[0] = word.into();
                 Value::Array(all)

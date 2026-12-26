@@ -169,7 +169,8 @@ impl<'a> Walker<'a> {
             return unreadable(format!("it sets {name} only under a condition"));
         }
         let why = format!("${name} depends on a condition");
-        self.vars.set(name, Value::Unknown(why));
+        let array = self.vars.may_become_array(found);
+        self.vars.set(name, Value::Unknown { why, array });
         Ok(())
     }
 

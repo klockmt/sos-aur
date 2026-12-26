@@ -2,6 +2,7 @@
 //! an assignment, a variable makepkg knows.
 
 use super::lexer::{Part, Word};
+use super::param::plain_number;
 use super::vars::{Assigned, Assignment};
 
 /// The variables makepkg reads from a PKGBUILD.
@@ -103,7 +104,7 @@ fn leading_text(word: &[Part]) -> Option<&str> {
 /// assignment this reads.
 fn indexed(target: &str) -> Option<(&str, Option<usize>)> {
     match target.strip_suffix(']').and_then(|t| t.split_once('[')) {
-        Some((name, index)) => Some((name, Some(index.parse().ok()?))),
+        Some((name, index)) => Some((name, Some(plain_number(index)?))),
         None => Some((target, None)),
     }
 }
@@ -137,6 +138,13 @@ pub fn is_pkgbuild_variable(name: &str) -> bool {
         || name.starts_with('_')
         || name.starts_with("COMPRESS")
         || ["PKGEXT", "SRCEXT", "validpgpkeys"].contains(&name)
+}
+
+/// Whether makepkg clears `name` before it sources the PKGBUILD; the others may
+/// come from the environment or makepkg.conf.
+pub fn makepkg_unsets(name: &str) -> bool {
+    let kept = name.starts_with('_') || name.starts_with("COMPRESS");
+    is_pkgbuild_variable(name) && !kept && !["PKGEXT", "SRCEXT"].contains(&name)
 }
 
 pub fn only_globbing(words: &[Word]) -> bool {

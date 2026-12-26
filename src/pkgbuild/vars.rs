@@ -5,13 +5,18 @@ use std::collections::HashMap;
 
 use super::expand;
 use super::lexer::Word;
+use super::words::makepkg_unsets;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Scalar(String),
     Array(Vec<String>),
     /// Why it cannot be known; only matters if something downloaded uses it.
-    Unknown(String),
+    /// Of one that may be an array, `name=x` then sets a single element.
+    Unknown {
+        why: String,
+        array: bool,
+    },
 }
 
 impl Value {
@@ -19,8 +24,12 @@ impl Value {
         match self {
             Self::Scalar(one) => Ok(std::slice::from_ref(one)),
             Self::Array(all) => Ok(all),
-            Self::Unknown(why) => Err(why.clone()),
+            Self::Unknown { why, .. } => Err(why.clone()),
         }
+    }
+
+    pub fn may_be_array(&self) -> bool {
+        matches!(self, Self::Array(_) | Self::Unknown { array: true, .. })
     }
 }
 
@@ -60,49 +69,87 @@ impl Vars {
 
     pub fn assign(&mut self, assignment: &Assignment) {
         let name = &assignment.name;
-        let value = self.value_of(assignment).unwrap_or_else(Value::Unknown);
+        let value = self.value_of(assignment).unwrap_or_else(|why| {
+            let array = self.may_become_array(assignment);
+            Value::Unknown { why, array }
+        });
         self.set(name, value);
     }
 
+    pub fn may_become_array(&self, assignment: &Assignment) -> bool {
+        matches!(assignment.value, Assigned::Array(_))
+            || assignment.index.is_some()
+            || self.get(&assignment.name).is_some_and(Value::may_be_array)
+    }
+
     fn value_of(&self, assignment: &Assignment) -> Result<Value, String> {
-        let old = self.get(&assignment.name);
-        let new = match &assignment.value {
-            Assigned::Word(word) => Value::Scalar(expand::scalar(word, self)?),
-            Assigned::Array(words) => Value::Array(expand::array(words, self)?),
-        };
-        if let Some(index) = assignment.index {
-            return set_element(old, index, new);
+        let name = &assignment.name;
+        let old = self.get(name);
+        if assignment.appends && old.is_none() && !makepkg_unsets(name) {
+            return Err(format!("${name} may be set outside the PKGBUILD"));
         }
-        if !assignment.appends {
-            return Ok(new);
-        }
-        match old {
-            None => Ok(new),
-            Some(old) => append(old, new),
+        match &assignment.value {
+            Assigned::Array(words) => {
+                let new = expand::array(words, self)?;
+                list_assigned(old, new, assignment)
+            }
+            Assigned::Word(word) => {
+                let new = expand::scalar(word, self)?;
+                word_assigned(old, new, assignment)
+            }
         }
     }
 }
 
-fn append(old: &Value, new: Value) -> Result<Value, String> {
-    if let (Value::Scalar(old), Value::Scalar(new)) = (old, &new) {
-        return Ok(Value::Scalar(format!("{old}{new}")));
+/// `name=(…)` and `name+=(…)`.
+fn list_assigned(
+    old: Option<&Value>,
+    new: Vec<String>,
+    assignment: &Assignment,
+) -> Result<Value, String> {
+    if assignment.index.is_some() {
+        return Err("an array element is not one word".into());
     }
-    let mut all = old.elements()?.to_vec();
-    all.extend_from_slice(new.elements()?);
+    let mut all = match old.filter(|_| assignment.appends) {
+        Some(old) => old.elements()?.to_vec(),
+        None => Vec::new(),
+    };
+    all.extend(new);
     Ok(Value::Array(all))
 }
 
-fn set_element(old: Option<&Value>, index: usize, new: Value) -> Result<Value, String> {
-    let mut all = old.map_or(Ok(&[][..]), Value::elements)?.to_vec();
-    let [one] = new.elements()? else {
-        return Err("an array element is not one word".into());
-    };
+/// `name=x`, `name+=x` and `name[1]=x`. bash writes to element 0 of an array
+/// and keeps the others.
+fn word_assigned(
+    old: Option<&Value>,
+    new: String,
+    assignment: &Assignment,
+) -> Result<Value, String> {
+    let index = assignment.index;
+    let to_element = index.is_some() || old.is_some_and(Value::may_be_array);
+    if to_element {
+        let all = old.map_or(Ok(&[][..]), Value::elements)?.to_vec();
+        return set_element(all, index.unwrap_or(0), new, assignment.appends);
+    }
+    match old.filter(|_| assignment.appends) {
+        Some(old) => Ok(Value::Scalar(old.elements()?.concat() + &new)),
+        None => Ok(Value::Scalar(new)),
+    }
+}
+
+fn set_element(
+    mut all: Vec<String>,
+    index: usize,
+    new: String,
+    appends: bool,
+) -> Result<Value, String> {
     if index > all.len() {
         return Err("an array has gaps".into());
     }
     match all.get_mut(index) {
-        Some(element) => element.clone_from(one),
-        None => all.push(one.clone()),
+        Some(element) if appends => element.push_str(&new),
+        Some(element) => *element = new,
+        None => all.push(new),
     }
     Ok(Value::Array(all))
 }

@@ -10,7 +10,13 @@ pub fn scalar(word: &Word, vars: &Vars) -> Result<String, String> {
     let mut out = String::new();
     for part in word {
         match part {
-            Part::Text { text, .. } => out.push_str(text),
+            Part::Text { text, quoted } => {
+                let at_start = out.is_empty() && text.starts_with('~');
+                if !quoted && (at_start || text.contains(":~")) {
+                    return Err("a ~ expands to a home directory".into());
+                }
+                out.push_str(text);
+            }
             Part::Param { of, .. } => out.push_str(&parameter(of, vars)?.0.join(" ")),
         }
     }
@@ -29,6 +35,9 @@ pub fn array(words: &[Word], vars: &Vars) -> Result<Vec<String>, String> {
 
 /// The words one word of an array turns into.
 fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
+    if empty_list(word, vars) {
+        return Ok(Vec::new());
+    }
     let mut fields = vec![String::new()];
     let mut quoted_somewhere = false;
     for part in word {
@@ -39,7 +48,8 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
             }
             Part::Param { of, quoted, .. } => {
                 quoted_somewhere |= quoted;
-                push_parameter(&mut fields, parameter(of, vars)?, *quoted)?;
+                let values = joined(of, parameter(of, vars)?, *quoted);
+                push_parameter(&mut fields, values, *quoted)?;
             }
         }
     }
@@ -50,9 +60,32 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
     Ok(fields)
 }
 
+/// `"${empty[@]}"`, which is no word at all.
+fn empty_list(word: &Word, vars: &Vars) -> bool {
+    let mut lists = 0;
+    let only_empty = word.iter().all(|part| match part {
+        Part::Text { text, .. } => text.is_empty(),
+        Part::Param { of, .. } => {
+            lists += 1;
+            of.subscript == Subscript::All
+                && parameter(of, vars).is_ok_and(|(values, _)| values.is_empty())
+        }
+    });
+    only_empty && lists == 1
+}
+
+/// `"${name[*]}"` is one word.
+fn joined(of: &Expansion, values: (Vec<String>, bool), quoted: bool) -> (Vec<String>, bool) {
+    match of.subscript {
+        Subscript::Joined if quoted => (vec![values.0.join(" ")], false),
+        _ => values,
+    }
+}
+
 fn push_text(fields: &mut [String], text: &str, quoted: bool) -> Result<(), String> {
     let starts = fields.iter().all(String::is_empty);
-    if !quoted && (text.contains(['*', '?', '[']) || (starts && text.starts_with('~'))) {
+    let tilde = (starts && text.starts_with('~')) || text.contains(":~") || text.contains("=~");
+    if !quoted && (text.contains(['*', '?', '[']) || tilde) {
         return Err("a pattern depends on the files around it".into());
     }
     if let Some(last) = fields.last_mut() {
@@ -67,7 +100,9 @@ fn push_parameter(
     quoted: bool,
 ) -> Result<(), String> {
     let splits = |value: &String| value.contains([' ', '\t', '\n', '*', '?', '[']);
-    if !quoted && values.iter().any(splits) {
+    // Unquoted, an empty element vanishes.
+    let vanishing = values.len() > 1 && values.iter().any(String::is_empty);
+    if !quoted && (vanishing || values.iter().any(splits)) {
         return Err("a value would be split unquoted".into());
     }
     let mut values = values.into_iter();
@@ -86,6 +121,9 @@ fn braces(word: &Word) -> Result<Vec<Word>, String> {
     let Some((at, text)) = opening(word) else {
         return Ok(vec![word.clone()]);
     };
+    if joins_a_name(word) {
+        return Err("a brace expansion changes which variable is read".into());
+    }
     let Some((before, choices, after)) = choice(text) else {
         return Err("a brace expansion is not understood".into());
     };
@@ -99,6 +137,27 @@ fn braces(word: &Word) -> Result<Vec<Word>, String> {
         all.extend(braces(&variant)?);
     }
     Ok(all)
+}
+
+/// Braces are expanded first, so an unquoted `$name` can take on what follows.
+fn joins_a_name(word: &Word) -> bool {
+    let glued = |next: &Part| match next {
+        Part::Text {
+            text,
+            quoted: false,
+        } => text.starts_with(|c: char| c.is_ascii_alphanumeric() || "_{},".contains(c)),
+        _ => false,
+    };
+    word.windows(2).any(|pair| {
+        matches!(
+            pair[0],
+            Part::Param {
+                quoted: false,
+                braced: false,
+                ..
+            }
+        ) && glued(&pair[1])
+    })
 }
 
 /// The first unquoted part with a `{`.

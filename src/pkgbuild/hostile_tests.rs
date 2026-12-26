@@ -157,3 +157,33 @@ fn a_test_cannot_evaluate_its_operands() {
         );
     }
 }
+
+#[test]
+fn arrays_appends_and_words_follow_bash() {
+    none_disagree(&[
+        "source=(a b)\nsource=c\n",
+        "source=(a)\nsource+=b\n",
+        "source=(a)\nsource[0]+=b\n",
+        "_e=()\nsource=(\"${_e[@]}\" x)\n",
+        "_e=()\nsource=(\"${_e[@]}\")\n",
+        "_a=(x y)\nsource=(\"${_a[*]}\")\n",
+        "_a=('' x)\nsource=(${_a[@]})\n",
+        "_x=~/y\nsource=(\"$_x\")\n",
+        "_x=a:~\nsource=(\"$_x\")\n",
+        "source=($@)\n",
+        "source=(\"$1\")\n",
+        "source=(\"$0\")\n",
+        "true a\nsource=(\"$_\")\n",
+        "_=x\nsource=(\"$_\")\n",
+        "source=($\"x\")\n",
+        "source=({$,}x)\n",
+        "_u=1\n_ua=2\nsource=($_u{a,b})\n",
+        "_a[010]=x\nsource=(\"${_a[8]}\" \"${_a[10]}\")\n",
+        "_v=0123456789abc\nsource=(${_v:010})\n",
+        "PKGEXT+=x\nsource=(\"$PKGEXT\")\n",
+        "_v='a\u{e9}'\nsource=(\"${_v^^}\")\n",
+        "source=(x)\nurl=a\n[[ -n x ]] && url=b\n",
+        "if [[ -n x ]]; then _a=(1 2); fi\n_a=y\nsource=(\"${_a[@]}\")\n",
+        "source=(a\\\nb)\n",
+    ]);
+}

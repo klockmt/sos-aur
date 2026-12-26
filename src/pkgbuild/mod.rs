@@ -124,7 +124,10 @@ fn declared(vars: &Vars, arch: &str, builds: bool) -> Result<Declared, Failure> 
     names.extend(lenient("pkgname"));
     Ok(Declared {
         names,
-        url: lenient("url").into_iter().next(),
+        url: list(vars, "url")
+            .map_err(Failure::Unreadable)?
+            .into_iter()
+            .next(),
         any_arch: lenient("arch") == ["any"],
         builds,
         keys: list(vars, "validpgpkeys").map_err(Failure::Unreadable)?,

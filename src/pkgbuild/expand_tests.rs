@@ -15,7 +15,11 @@ fn vars() -> Vars {
     vars.set("empty", Value::Scalar(String::new()));
     vars.set("a", Value::Array(vec!["x".into(), "y".into()]));
     vars.set("spaced", Value::Scalar("a b".into()));
-    vars.set("u", Value::Unknown("why".into()));
+    let unknown = Value::Unknown {
+        why: "why".into(),
+        array: false,
+    };
+    vars.set("u", unknown);
     vars
 }
 
