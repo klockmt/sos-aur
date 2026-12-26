@@ -86,3 +86,18 @@ fn the_name_or_a_missing_build_step_makes_a_recipe_prebuilt() {
     };
     assert!(!is_prebuilt("tool", &any));
 }
+
+#[test]
+fn data_is_the_program_only_when_there_is_nothing_else() {
+    let kinds = |entries: &[&str]| -> Vec<Kind> {
+        let found = judged(&declared(entries).sources);
+        found.iter().map(|d| d.kind).collect()
+    };
+    let alone = kinds(&["https://h/x.png", "https://h/x.png.sig"]);
+    assert_eq!(alone, [Kind::Program, Kind::Signature]);
+    let beside = kinds(&["https://h/x.png", "https://h/tool"]);
+    assert_eq!(beside, [Kind::Data, Kind::Program]);
+    let mut unbuilt = declared(&["https://h/x.png"]);
+    unbuilt.builds = false;
+    assert!(is_prebuilt("tool", &unbuilt));
+}

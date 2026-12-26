@@ -61,6 +61,17 @@ pub fn downloads(sources: &[Source]) -> Vec<Download> {
     sources.iter().filter_map(download).collect()
 }
 
+/// The downloads of a prebuilt recipe. With nothing else to be the program, what
+/// its name calls data is one: a payload named `x.png` must not pass unjudged.
+pub fn judged(sources: &[Source]) -> Vec<Download> {
+    let mut all = downloads(sources);
+    if all.iter().all(|one| one.kind != Kind::Program) {
+        let data = all.iter_mut().filter(|one| one.kind == Kind::Data);
+        data.for_each(|one| one.kind = Kind::Program);
+    }
+    all
+}
+
 fn download(source: &Source) -> Option<Download> {
     let (renamed, address) = match source.entry.split_once("::") {
         Some((name, address)) => (Some(name), address),
@@ -116,6 +127,7 @@ fn built(name: &str) -> bool {
 /// Whether the recipe packages something built elsewhere: by its name, by the
 /// names of its downloads, or by compiling nothing for one architecture.
 pub fn is_prebuilt(base: &str, declared: &Declared) -> bool {
+    let fetched = |d: &Download| d.kind != Kind::Signature && !d.url.vcs;
     let names = declared.names.iter().map(String::as_str).chain([base]);
     let named = |name: &str| name.ends_with("-bin") || name.ends_with("-appimage");
     let downloads = downloads(&declared.sources);
@@ -125,7 +137,7 @@ pub fn is_prebuilt(base: &str, declared: &Declared) -> bool {
             .iter()
             .filter(program)
             .any(|d| built(&d.file) || d.url.path.last().is_some_and(|last| built(last)))
-        || (!declared.builds && !declared.any_arch && downloads.iter().any(|d| program(&d)))
+        || (!declared.builds && !declared.any_arch && downloads.iter().any(fetched))
 }
 
 /// Where the programs come from.

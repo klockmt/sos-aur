@@ -10,7 +10,7 @@ use crate::git;
 use crate::pkgbuild;
 use crate::runner::Runner;
 
-use super::download::{downloads, places};
+use super::download::{judged, places};
 use super::url::Place;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -77,7 +77,7 @@ fn versions(log: &str, arch: &str) -> Vec<Version> {
 fn version(chunk: &str, arch: &str) -> Option<Version> {
     let (date, patch) = chunk.split_once('\n')?;
     let text = new_side(patch);
-    let places = places(&downloads(&pkgbuild::from_srcinfo(&text, arch).sources));
+    let places = places(&judged(&pkgbuild::from_srcinfo(&text, arch).sources));
     let date = date.trim().parse().ok()?;
     (!places.is_empty()).then_some(Version { date, places })
 }

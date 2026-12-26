@@ -10,6 +10,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`-bin` and `-appimage` names, packaged formats, a platform in a file name,
   or nothing compiled for one architecture). Before the build it says where
   they come from and what that rests on, without calling anything official.
+  When a prebuilt recipe downloads nothing but what names call data, that is
+  judged as the program; otherwise a place only data comes from is named.
   A file that anyone can put under a project's address (an attachment, a pull
   request) is suspicious; one named only by a commit is noted as possibly a
   fork's.

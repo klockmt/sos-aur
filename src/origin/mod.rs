@@ -24,7 +24,7 @@ use crate::srcinfo;
 use crate::store::Records;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
-use download::{Download, Kind, downloads, places};
+use download::{Download, Kind, downloads, judged, places};
 use finding::{note, suspicious};
 use github::Releases;
 use identity::Identity;
@@ -71,7 +71,7 @@ impl RecipeCheck for Origin {
         if !prebuilt(&reading.declared) && !reading.shown.as_ref().is_some_and(prebuilt) {
             return Ok(Report::default());
         }
-        let fetched = downloads(&reading.declared.sources);
+        let fetched = judged(&reading.declared.sources);
         let identity = self
             .identity(recipe, &reading.declared, &fetched)
             .map_err(CheckError)?;
@@ -168,6 +168,7 @@ impl Origin {
         }
         self.hashes(fetched, report);
         report.notices.extend(commits(fetched));
+        report.notices.extend(data_elsewhere(fetched));
         report.notices.extend(signatures(fetched, identity));
     }
 
@@ -345,6 +346,26 @@ fn replaced(file: &str, repo: &str) -> Notice {
         "{file} was added to the release of github.com/{repo} more than 7 days after it \
          was published"
     ))
+}
+
+/// A file called data can be anything, so a place that only those come from is
+/// named too.
+fn data_elsewhere(fetched: &[Download]) -> Vec<Notice> {
+    let programs = places(fetched);
+    let mut elsewhere: BTreeMap<Place, Vec<&str>> = BTreeMap::new();
+    let data = |d: &&Download| d.kind == Kind::Data && !programs.contains(&d.url.place());
+    for download in fetched.iter().filter(data) {
+        let files = elsewhere.entry(download.url.place()).or_default();
+        files.push(download.file.as_str());
+    }
+    let said = elsewhere.into_iter().map(|(place, files)| {
+        note(format!(
+            "also downloads data by name, from {place}, which no program \
+             comes from: {}",
+            files.join(", ")
+        ))
+    });
+    said.collect()
 }
 
 /// A forge serves a fork's commits under the address of the project.

@@ -258,3 +258,25 @@ fn a_bare_commit_is_noted_as_possibly_a_forks() {
         );
     }
 }
+
+#[test]
+fn a_payload_named_like_a_picture_is_still_judged() {
+    let files = [("PKGBUILD", &*pkgbuild("https://evil.example/x.png", "aa"))];
+    let found = checked(&files, "aa", Record::default());
+    assert_eq!(found.ids(), ["origin-outside-home"]);
+    let notes = found.notes();
+    assert!(notes.contains("x.png: not compared"), "{notes}");
+}
+
+#[test]
+fn a_place_only_data_comes_from_is_named() {
+    let text = pkgbuild(URL, "aa")
+        .replace("source=(", "source=(https://evil.example/x.png ")
+        .replace("sha256sums=(", "sha256sums=(SKIP ");
+    let found = checked(&[("PKGBUILD", &text)], "aa", Record::default());
+    let notes = found.notes();
+    assert!(
+        notes.contains("data by name, from evil.example, which no program comes from: x.png"),
+        "{notes}"
+    );
+}
