@@ -109,7 +109,7 @@ fn what_cannot_be_read_is_told_apart_by_its_metadata() {
     if fs::read(&secret).is_err() {
         assert!(matches!(
             kind(&walk, &secret),
-            Kind::File(Content::Stamp(_))
+            Kind::File(Content::Sealed(_))
         ));
         assert!(matches!(kind(&walk, &closed), Kind::Closed(_)));
         let alone = walked(&closed, Depth::Entry);

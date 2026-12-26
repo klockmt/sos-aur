@@ -200,6 +200,8 @@ const PLACES: &[Place] = &[
     flat("usr/local/bin", Program),
     flat("usr/local/sbin", Program),
     file("etc/paru.conf", Ours),
+    file("usr/bin/paru", Ours),
+    file("usr/bin/sos-aur", Ours),
     config("paru", Depth::Flat, Ours),
     place(Base::State, "sos-aur", Depth::Tree, Ours),
     home(".bashrc", Shell),

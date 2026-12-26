@@ -30,8 +30,10 @@ impl Stamp {
 pub enum Content {
     /// SHA-256.
     Hash([u8; 32]),
-    /// A program, or a file too large or not readable by this user.
+    /// A program or a large file, compared by its metadata.
     Stamp(Stamp),
+    /// One this user may not read, compared by its metadata too.
+    Sealed(Stamp),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

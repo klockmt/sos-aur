@@ -246,6 +246,7 @@ fn hex(content: &Content, path: &Path) -> Option<String> {
     let hash = match content {
         Content::Hash(hash) => *hash,
         Content::Stamp(_) => walk::hash(path, u64::MAX).ok()??,
+        Content::Sealed(_) => return None,
     };
     Some(hash.iter().map(|byte| format!("{byte:02x}")).collect())
 }

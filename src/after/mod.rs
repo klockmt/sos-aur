@@ -3,6 +3,7 @@
 //! reports.
 
 pub mod accounts;
+pub mod advice;
 pub mod attribute;
 pub mod compare;
 pub mod diff;
@@ -14,5 +15,6 @@ pub mod keys;
 mod mtree;
 pub mod pacman;
 pub mod places;
+pub mod report;
 pub mod snapshot;
 pub mod walk;

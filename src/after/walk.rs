@@ -174,8 +174,7 @@ impl Visit<'_> {
         match hash(path, MAX_HASHED) {
             Ok(hash) => Some(hash.map_or(stamp, Content::Hash)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            // Not readable by this user: the metadata still tells a write.
-            Err(error) if denied(&error) => Some(stamp),
+            Err(error) if denied(&error) => Some(Content::Sealed(Stamp::of(found))),
             Err(error) => {
                 self.cannot(path, &error);
                 Some(stamp)
