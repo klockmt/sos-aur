@@ -241,3 +241,16 @@ fn a_whole_array_is_sliced_and_dropped_as_one() {
         "_e=()\nsource=(\"${_e[@]}\"\"\" x)\n",
     ]);
 }
+
+#[test]
+fn an_empty_array_still_has_a_length_and_takes_defaults() {
+    none_disagree(&[
+        "_e=()\nsource=(\"${#_e[@]}\" x)\n",
+        "_e=()\nsource=({,}${#_e[*]})\n",
+        "_e=()\nsource=(\"${_e[@]:-evil}\")\n",
+        "_e=()\nsource=(\"${_e[@]-evil}\")\n",
+        "_e=()\nsource=(${_e[*]:-evil})\n",
+        "_e=()\n_x=\"${#_e[@]}\"\nsource=(\"$_x\")\n",
+        "_e=()\n_x=${_e[@]:-evil}\nsource=($_x)\n",
+    ]);
+}

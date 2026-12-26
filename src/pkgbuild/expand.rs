@@ -230,12 +230,26 @@ fn parameter(of: &Expansion, vars: &Vars) -> Result<(Vec<String>, bool), String>
         .ok_or_else(|| format!("${} is not set in the PKGBUILD", of.name))?
         .elements()?;
     let (chosen, many) = select(elements, of.subscript);
-    // Of a whole array bash takes elements, not characters.
-    if many && matches!(of.operator, Operator::Substring(..)) {
-        return Err("a substring of a whole array is not worked out".into());
+    // Asked before the elements are: an empty array has none to refuse for.
+    if many && !by_element(&of.operator) {
+        return Err(unworked(&of.operator));
     }
     let changed = chosen.iter().map(|one| apply(one, &of.operator, vars));
     Ok((changed.collect::<Result<_, _>>()?, many))
+}
+
+/// What bash does to a whole array one element at a time. Not a substring,
+/// which takes elements, nor a length or a default, which even an empty array
+/// has.
+fn by_element(operator: &Operator) -> bool {
+    matches!(
+        operator,
+        Operator::None | Operator::Case { .. } | Operator::Trim { .. } | Operator::Replace(_)
+    )
+}
+
+fn unworked(operator: &Operator) -> String {
+    format!("the value of an expansion {operator:?} is not worked out")
 }
 
 fn select(elements: &[String], subscript: Subscript) -> (Vec<String>, bool) {
@@ -283,9 +297,7 @@ fn apply(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String
         }
         Operator::Trim { .. } => trimmed(value, operator, vars),
         Operator::Replace(rest) => replaced(value, rest, vars),
-        _ => Err(format!(
-            "the value of an expansion {operator:?} is not worked out"
-        )),
+        _ => Err(unworked(operator)),
     }
 }
 
