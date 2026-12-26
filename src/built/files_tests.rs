@@ -9,10 +9,12 @@ struct Judged {
 }
 
 fn judged(entries: &[Entry]) -> Judged {
+    judged_beside(entries, &FakeInstalled::default())
+}
+
+fn judged_beside(entries: &[Entry], installed: &FakeInstalled) -> Judged {
     let mut found = Found::new("pkg");
-    let privilege = Privilege {
-        installed: &FakeInstalled::default(),
-    };
+    let privilege = Privilege { installed };
     let followed = crate::built::links::Links::new(entries).follow();
     let run = judge(entries, &followed, &privilege, &mut found);
     Judged {
@@ -149,4 +151,53 @@ fn a_hard_link_is_judged_by_what_it_names() {
     assert_eq!(ids(&found), ["setuid"]);
     let detail = found.report.findings[0].detail.as_deref().expect("detail");
     assert!(detail.contains("sha256 "), "{detail}");
+}
+
+const WANTED: &str = "/usr/lib/systemd/system/dbus-org.example.service";
+
+/// Whether the name is asked about when `member` is shipped beside its target.
+fn wanted_is_asked(member: Entry, installed: &FakeInstalled) -> bool {
+    let target = file("usr/lib/systemd/system/a.service", "x");
+    let judged = judged_beside(&[target, member], installed);
+    let asked = ids(&judged).contains(&"wanted-name");
+    let noted = judged.report.notices.iter().any(|n| n.id == "wanted-name");
+    assert_ne!(asked, noted);
+    asked
+}
+
+type Files = &'static [(&'static str, &'static str)];
+
+/// The installed version of `pkg` with the unit's path as a link or a file.
+fn has(links: Files, texts: Files) -> FakeInstalled {
+    FakeInstalled {
+        path: WANTED,
+        links,
+        texts,
+        ..FakeInstalled::default()
+    }
+}
+
+#[test]
+fn a_wanted_name_that_the_installed_version_has_unchanged_is_only_noted() {
+    let alias = || link(&WANTED[1..], Kind::Symlink, "a.service");
+    let unit = || file(&WANTED[1..], "new");
+    let same_link: Files = &[(WANTED, "a.service")];
+    let same_text: Files = &[(WANTED, "new")];
+    assert!(!wanted_is_asked(alias(), &has(same_link, &[])));
+    assert!(!wanted_is_asked(unit(), &has(&[], same_text)));
+
+    let other_link = has(&[(WANTED, "b.service")], &[]);
+    assert!(wanted_is_asked(alias(), &other_link));
+    assert!(wanted_is_asked(alias(), &has(&[], same_text)));
+    assert!(wanted_is_asked(unit(), &has(&[], &[(WANTED, "old")])));
+    assert!(wanted_is_asked(unit(), &has(same_link, &[])));
+    // A link where a file comes, though it leads to the same content.
+    assert!(wanted_is_asked(unit(), &has(same_link, same_text)));
+    let not_owned = FakeInstalled {
+        links: same_link,
+        texts: same_text,
+        ..FakeInstalled::default()
+    };
+    assert!(wanted_is_asked(alias(), &not_owned));
+    assert!(wanted_is_asked(unit(), &not_owned));
 }

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 
 use super::finding::{Found, Level, content, short};
+use super::installed;
 use super::links::{Followed, is_link};
 use super::pam;
 use super::place::{self, Route};
@@ -34,14 +35,21 @@ pub fn judge<'a>(
     let resolved = seen(entries, followed);
     privileges(entries, privilege, found);
     not_followed(followed, found);
-    let run = places(&resolved, found);
+    let package = found.package.clone();
+    let unchanged =
+        |path: &str| installed::has_unchanged(privilege.installed, &package, entries, path);
+    let run = places(&resolved, &unchanged, found);
     pam::judge(&resolved, privilege.installed, found);
     modules(&resolved, found);
     dkms(&resolved, found);
     run
 }
 
-fn places<'a>(resolved: &[(String, &'a Entry)], found: &mut Found) -> Run<'a> {
+fn places<'a>(
+    resolved: &[(String, &'a Entry)],
+    unchanged: &dyn Fn(&str) -> bool,
+    found: &mut Found,
+) -> Run<'a> {
     let own = units::shipped(resolved.iter().map(|(path, _)| path.as_str()));
     let mut run = Run::default();
     for (path, entry) in resolved {
@@ -50,7 +58,8 @@ fn places<'a>(resolved: &[(String, &'a Entry)], found: &mut Found) -> Run<'a> {
             continue;
         }
         let runs = member(path, entry, found);
-        if units::judge(&Unit { path, entry }, &own, resolved, found) || runs {
+        let unit = Unit { path, entry };
+        if units::judge(&unit, &own, resolved, unchanged, found) || runs {
             take(path, entry, &mut run);
         }
     }

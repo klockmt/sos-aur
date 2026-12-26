@@ -4,11 +4,14 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use super::place;
+use crate::archive::{Entry, Kind};
 use crate::package_name;
 use crate::runner::{Call, Output, Runner};
 
@@ -38,8 +41,40 @@ pub trait Installed {
     fn exists(&self, path: &Path) -> bool;
     /// The text of the file at `path`, absolute.
     fn text(&self, path: &Path) -> Option<String>;
+    /// What the link at `path`, absolute, says.
+    fn link(&self, path: &Path) -> Option<PathBuf>;
     /// The text of every PAM file of the system.
     fn login_files(&self) -> Vec<String>;
+}
+
+/// Whether the installed `package` already has what `members` put at `path`,
+/// as it is: a link that says the same, or a file with the same content.
+pub fn has_unchanged(
+    installed: &dyn Installed,
+    package: &str,
+    members: &[Entry],
+    path: &str,
+) -> bool {
+    let absolute = Path::new("/").join(path);
+    if !installed.owns(package, &absolute) {
+        return false;
+    }
+    let mut stored = members
+        .iter()
+        .filter(|member| place::resolved(&member.path) == path)
+        .peekable();
+    stored.peek().is_some() && stored.all(|member| same_as(installed, &absolute, member))
+}
+
+fn same_as(installed: &dyn Installed, path: &Path, member: &Entry) -> bool {
+    let link = installed.link(path);
+    match member.kind {
+        Kind::Symlink => link.is_some_and(|to| to.as_os_str().as_bytes() == member.link_raw),
+        Kind::File if link.is_none() => installed
+            .text(path)
+            .is_some_and(|old| member.text.as_deref() == Some(old.as_bytes())),
+        _ => false,
+    }
 }
 
 /// pacman's database and the filesystem.
@@ -154,6 +189,11 @@ impl Installed for SystemInstalled {
     fn text(&self, path: &Path) -> Option<String> {
         let under = path.strip_prefix("/").unwrap_or(path);
         fs::read_to_string(self.root.join(under)).ok()
+    }
+
+    fn link(&self, path: &Path) -> Option<PathBuf> {
+        let under = path.strip_prefix("/").unwrap_or(path);
+        fs::read_link(self.root.join(under)).ok()
     }
 
     fn login_files(&self) -> Vec<String> {

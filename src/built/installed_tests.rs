@@ -109,4 +109,8 @@ fn finds_what_is_there_and_reads_both_pam_directories() {
     let text = installed.text(Path::new("/etc/pam.d/a"));
     assert_eq!(text.as_deref(), Some("one"));
     assert_eq!(installed.text(Path::new("/etc/pam.d/none")), None);
+    std::os::unix::fs::symlink("a", dir.path().join("etc/pam.d/l")).expect("link");
+    let link = installed.link(Path::new("/etc/pam.d/l"));
+    assert_eq!(link, Some(PathBuf::from("a")));
+    assert_eq!(installed.link(Path::new("/etc/pam.d/a")), None);
 }

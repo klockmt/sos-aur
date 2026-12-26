@@ -59,18 +59,17 @@ pub struct Unit<'a> {
 }
 
 /// Whether the file is read by traur: a unit that will run without being asked.
+/// `unchanged` says whether the installed version has a path as it comes.
 pub fn judge(
     unit: &Unit<'_>,
     own: &BTreeSet<&str>,
     all: &[(String, &Entry)],
+    unchanged: &dyn Fn(&str) -> bool,
     found: &mut Found,
 ) -> bool {
-    let Some(rest) = below(unit.path) else {
+    let Some(rest) = below(unit.path).filter(|_| unit.entry.kind != Kind::Directory) else {
         return false;
     };
-    if unit.entry.kind == Kind::Directory {
-        return false;
-    }
     let (directory, file) = rest.rsplit_once('/').unwrap_or(("", rest));
     if ENABLING.iter().any(|suffix| directory.ends_with(suffix)) {
         enabled(unit, all, found);
@@ -78,22 +77,40 @@ pub fn judge(
     }
     match directory.strip_suffix(".d") {
         Some(changed) if file.ends_with(".conf") => drop_in(unit, changed, own, found),
-        _ => overriding(unit, found) || (directory.is_empty() && wanted(unit, file, found)),
+        _ => overriding(unit, found) || wanted(unit, rest, unchanged, found),
     }
 }
 
 /// Names systemd's own units want, or D-Bus activates, while no unit of that
 /// name is installed: whatever takes one starts without being enabled.
-fn wanted(unit: &Unit<'_>, name: &str, found: &mut Found) -> bool {
-    let activated = name.starts_with("dbus-org.") && name.ends_with(".service");
+fn already_wanted(unit: &Unit<'_>, name: &str) -> bool {
+    let alias = name.starts_with("dbus-org.") && name.ends_with(".service");
+    // A file in a subdirectory is no unit of that name.
+    let activated = alias && !name.contains('/');
     let pulled = matches!(name, "display-manager.service" | "plymouth-start.service");
     let system = unit.path.starts_with("usr/lib/systemd/system/");
-    if !system || !(activated || pulled) || unit.entry.link == "/dev/null" {
+    system && (activated || pulled) && unit.entry.link != "/dev/null"
+}
+
+/// A name the package already has as it is was taken when it was installed.
+fn wanted(
+    unit: &Unit<'_>,
+    name: &str,
+    unchanged: &dyn Fn(&str) -> bool,
+    found: &mut Found,
+) -> bool {
+    if !already_wanted(unit, name) {
         return false;
     }
     let what = "ships a unit under a name that starts without being enabled";
     let evidence = content(unit.entry);
-    found.add(Level::Suspicious, "wanted-name", what, unit.path, &evidence);
+    let kept = unchanged(unit.path);
+    let level = if kept {
+        Level::Notice
+    } else {
+        Level::Suspicious
+    };
+    found.add(level, "wanted-name", what, unit.path, &evidence);
     true
 }
 

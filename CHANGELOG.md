@@ -113,7 +113,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uid 0 from it.
 - A system unit named `display-manager.service`, `plymouth-start.service` or
   `dbus-org.*.service` is suspicious: something installed already wants it, so
-  it starts without being enabled.
+  it starts without being enabled. An update only notes one that the installed
+  version has unchanged.
 - A NUL in a `.PKGINFO` key no longer hides a second `pkgname` or a claim on a
   system package; pacman reads past it.
 - Library lists in `/usr/lib/ld.so.conf.d`, which Arch includes, are judged

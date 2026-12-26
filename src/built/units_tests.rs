@@ -7,7 +7,7 @@ fn judged(entries: &[Entry]) -> Report {
     let own = shipped(all.iter().map(|(path, _)| path.as_str()));
     let mut found = Found::new("pkg");
     for (path, entry) in &all {
-        judge(&Unit { path, entry }, &own, &all, &mut found);
+        judge(&Unit { path, entry }, &own, &all, &|_| false, &mut found);
     }
     found.report()
 }

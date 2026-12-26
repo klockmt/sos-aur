@@ -1,6 +1,6 @@
 //! Members of an archive, as the reader would report them, for the unit tests.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
@@ -22,6 +22,7 @@ pub struct FakeInstalled {
     /// Further files of `pkg`, and the text of installed files.
     pub owned: &'static [&'static str],
     pub texts: &'static [(&'static str, &'static str)],
+    pub links: &'static [(&'static str, &'static str)],
     pub logins: &'static [&'static str],
 }
 
@@ -61,6 +62,12 @@ impl Installed for FakeInstalled {
         let mut texts = self.texts.iter();
         let found = texts.find(|(file, _)| path == Path::new(file));
         found.map(|(_, text)| text.to_string())
+    }
+
+    fn link(&self, path: &Path) -> Option<PathBuf> {
+        let mut links = self.links.iter();
+        let found = links.find(|(link, _)| path == Path::new(link));
+        found.map(|(_, to)| PathBuf::from(to))
     }
 
     fn login_files(&self) -> Vec<String> {
