@@ -57,6 +57,7 @@ pub fn entry(path: &str, kind: Kind) -> Entry {
         size: 0,
         hash: String::new(),
         text: None,
+        head: Vec::new(),
     }
 }
 
@@ -65,6 +66,7 @@ pub fn file(path: &str, text: &str) -> Entry {
         size: text.len() as u64,
         hash: hex(&Sha256::digest(text.as_bytes())),
         text: Some(text.into()),
+        head: text.bytes().take(4).collect(),
         ..entry(path, Kind::File)
     }
 }

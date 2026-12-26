@@ -12,9 +12,9 @@ pub enum Act {
 
 const SHELLS: [&str; 3] = ["sh", "bash", "dash"];
 /// Words that may stand before the program.
-const LEADING: [&str; 14] = [
+const LEADING: [&str; 17] = [
     "if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "exec", "command",
-    "builtin", "env",
+    "builtin", "env", "sudo", "nohup", "setsid",
 ];
 
 pub fn acts(script: &str) -> Vec<Act> {
@@ -34,6 +34,25 @@ pub fn paths(script: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(String::from)
         .collect()
+}
+
+/// The files handed to a shell or an interpreter, which are scripts whatever
+/// they are called. Every path after one counts, so that `sudo bash` does too.
+pub fn interpreted(script: &str) -> Vec<String> {
+    const READERS: [&str; 9] = [
+        ".", "source", "sh", "bash", "zsh", "dash", "python", "python3", "perl",
+    ];
+    let reads = |word: &&String| {
+        let name = word.rsplit('/').next().unwrap_or_default();
+        READERS.contains(&name) || word.as_str() == "."
+    };
+    let commands = Lexer::new(script).commands();
+    let arguments = commands.iter().flat_map(|command| {
+        let words = command.words.iter().skip_while(|word| !reads(word));
+        words.skip(1)
+    });
+    let paths = arguments.filter_map(|word| word.strip_prefix('/'));
+    paths.map(String::from).collect()
 }
 
 /// Deep enough for `sh -c` inside `eval`, and no deeper.

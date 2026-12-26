@@ -26,6 +26,7 @@ const TIMEOUT: Duration = Duration::from_secs(900);
 /// The longest text a check reads; translated polkit policies reach hundreds
 /// of KiB.
 pub const MAX_TEXT: u64 = 4 << 20;
+const HEAD: usize = 4;
 /// All the text held for one archive.
 const MAX_TEXTS: u64 = 64 << 20;
 
@@ -65,6 +66,15 @@ pub struct Entry {
     pub hash: String,
     /// The content, when asked for and at most `MAX_TEXT` long.
     pub text: Option<Vec<u8>>,
+    /// The first bytes of the content, always kept: they tell a binary from a
+    /// script too large to hold.
+    pub head: Vec<u8>,
+}
+
+impl Entry {
+    pub fn is_binary(&self) -> bool {
+        self.head.starts_with(b"\x7fELF")
+    }
 }
 
 /// The members read, and what stopped the reading if something did.
@@ -174,7 +184,9 @@ fn entry(
     if entry.kind == Kind::File {
         let keep = entry.size <= MAX_TEXT && wanted(&entry.path);
         hold(texts, if keep { entry.size } else { 0 })?;
-        (entry.hash, entry.text) = hashed(content, keep)?;
+        let mut kept = Kept::default();
+        entry.hash = hashed(content, keep, &mut kept)?;
+        (entry.head, entry.text) = (kept.head, keep.then_some(kept.text));
     }
     Ok(entry)
 }
@@ -194,6 +206,7 @@ fn described(member: Member, path: String) -> Entry {
         size: member.size,
         hash: String::new(),
         text: None,
+        head: Vec::new(),
     }
 }
 
@@ -205,21 +218,29 @@ fn hold(texts: &mut u64, more: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn hashed(content: &mut dyn Read, keep: bool) -> io::Result<(String, Option<Vec<u8>>)> {
+/// What of a member's content stays in memory.
+#[derive(Default)]
+struct Kept {
+    head: Vec<u8>,
+    text: Vec<u8>,
+}
+
+fn hashed(content: &mut dyn Read, keep: bool, kept: &mut Kept) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    let mut text = Vec::new();
     let mut buffer = vec![0; 1 << 16];
     loop {
         let read = content.read(&mut buffer)?;
         if read == 0 {
-            break;
+            return Ok(hex(&hasher.finalize()));
         }
-        hasher.update(&buffer[..read]);
+        let bytes = &buffer[..read];
+        hasher.update(bytes);
+        let missing = HEAD.saturating_sub(kept.head.len());
+        kept.head.extend_from_slice(&bytes[..missing.min(read)]);
         if keep {
-            text.extend_from_slice(&buffer[..read]);
+            kept.text.extend_from_slice(bytes);
         }
     }
-    Ok((hex(&hasher.finalize()), keep.then_some(text)))
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {

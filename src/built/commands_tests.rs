@@ -67,3 +67,13 @@ fn finds_capabilities_and_the_file_they_are_put_on() {
     }
     assert!(acts("setcap -r /usr/bin/ping; setcap -v x=ep /y; echo setcap x /y").is_empty());
 }
+
+#[test]
+fn finds_what_a_shell_or_interpreter_is_given() {
+    let script = "A=1 . /usr/lib/a/env; source /b && sudo -u x /bin/bash -e /c\ncat /d\n";
+    assert_eq!(interpreted(script), ["usr/lib/a/env", "b", "c"]);
+    assert_eq!(
+        acts("sudo systemctl enable a; nohup systemctl enable b").len(),
+        2
+    );
+}

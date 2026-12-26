@@ -67,7 +67,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   already has is only noted. Scripts in `etc/logrotate.d` are noted.
 - traur reads the `.INSTALL` of a built archive, which can differ from the
   recipe's, and the scripts that it or a hook names. Enabling a service or
-  setting file capabilities there is suspicious.
+  setting file capabilities there is suspicious, and so is a script too large
+  or too odd to read.
 
 ### Security
 

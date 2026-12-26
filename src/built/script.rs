@@ -9,7 +9,7 @@ use super::exec;
 use super::finding::{Found, Level, content, short};
 use super::installed::Installed;
 use super::place;
-use crate::archive::Entry;
+use crate::archive::{Entry, Kind};
 use crate::shell_file;
 use crate::synthetic::TextFile;
 use crate::traur::Traur;
@@ -48,14 +48,7 @@ impl<'a> Scripts<'a> {
     /// `.INSTALL`, which pacman runs as root.
     pub fn install(&mut self, entry: &Entry, found: &mut Found) {
         let Some(text) = text_of(entry) else {
-            let what = "runs an install script that cannot be read";
-            return found.add(
-                Level::Suspicious,
-                "unread-script",
-                what,
-                &entry.path,
-                &content(entry),
-            );
+            return unreadable(entry, found);
         };
         for act in commands::acts(&text) {
             self.act(&act, entry, found);
@@ -93,7 +86,7 @@ impl<'a> Scripts<'a> {
     /// A file found in a place that runs it, or named by one that does.
     pub fn file(&mut self, entry: &Entry, when: When, found: &mut Found) {
         let Some(text) = text_of(entry) else {
-            return;
+            return unreadable(entry, found);
         };
         let path = place::resolved(&entry.path);
         let file = match script_name(&path, &text) {
@@ -127,6 +120,23 @@ impl<'a> Scripts<'a> {
             Err(why) => found.push(failed(entry, &found.package, why)),
         }
     }
+}
+
+/// A script that is too large or holds a NUL would otherwise pass unread. A
+/// compiled program is not a script.
+fn unreadable(entry: &Entry, found: &mut Found) {
+    if entry.kind != Kind::File || entry.is_binary() {
+        return;
+    }
+    let what = "has a script that cannot be read";
+    let evidence = content(entry);
+    found.add(
+        Level::Suspicious,
+        "unread-script",
+        what,
+        &entry.path,
+        &evidence,
+    );
 }
 
 fn counted(mut finding: Finding, when: When) -> Option<Finding> {

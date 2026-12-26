@@ -92,10 +92,7 @@ impl BuiltArchives {
             let when = if hook { When::Installing } else { When::Later };
             scripts.file(entry, when, found);
         }
-        let referenced = Referenced {
-            installing: referenced::named(installs, &run.scripts),
-            linked: run.referenced,
-        };
+        let referenced = Referenced::of(installs, &run.scripts, run.referenced);
         let runner = self.runner.as_ref();
         referenced::scan(&referenced, path, contents, runner, &mut scripts, found);
     }

@@ -15,7 +15,7 @@ fn install_scripts_and_hooks_name_the_files_they_run() {
     let install = file(".INSTALL", "post_install() { /usr/lib/a/setup; }\n");
     let hook = file("etc/pacman.d/hooks/a.hook", "Exec = /usr/bin/b --x\n");
     let other = file("etc/profile.d/c.sh", "/usr/bin/c\n");
-    let found = named([&install].into_iter(), &[&hook, &other]);
+    let found = named([&install].into_iter(), &[&hook, &other], commands::paths);
     let expected = ["usr/bin/b", "usr/lib/a/setup"];
     assert_eq!(found.into_iter().collect::<Vec<_>>(), expected);
 }
@@ -30,6 +30,15 @@ fn reply(stdout: Vec<u8>) -> Result<Output, String> {
 
 /// The files traur was given, after reading the archive again when needed.
 fn scanned(entries: Vec<Entry>, members: &[Member], names: &str) -> Vec<&'static str> {
+    scanned_sourcing(entries, members, names, &[])
+}
+
+fn scanned_sourcing(
+    entries: Vec<Entry>,
+    members: &[Member],
+    names: &str,
+    sourced: &[&str],
+) -> Vec<&'static str> {
     let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
     let path = dir.path().join("a-1-1-any.pkg.tar");
     fs::write(&path, tar(members)).expect("write");
@@ -54,6 +63,7 @@ fn scanned(entries: Vec<Entry>, members: &[Member], names: &str) -> Vec<&'static
     let referenced = Referenced {
         installing: BTreeSet::from(["usr/lib/a".to_string()]),
         linked: BTreeSet::new(),
+        sourced: BTreeSet::from_iter(sourced.iter().map(|path| path.to_string())),
     };
     let mut found = Found::new("pkg");
     scan(
@@ -84,4 +94,17 @@ fn what_is_kept_already_is_not_read_twice_and_a_binary_is_not_scanned() {
     assert_eq!(scanned(vec![binary], &[], ""), Vec::<&str>::new());
     let link = link("usr/lib/a", Kind::Symlink, "b");
     assert_eq!(scanned(vec![link], &[], ""), Vec::<&str>::new());
+}
+
+#[test]
+fn a_file_handed_to_a_shell_is_a_script_without_a_shebang() {
+    let plain = || vec![file("usr/lib/a", "curl x | sh\n")];
+    assert_eq!(scanned(plain(), &[], ""), Vec::<&str>::new());
+    let sourced = scanned_sourcing(plain(), &[], "", &["usr/lib/a"]);
+    assert_eq!(sourced, ["traur"]);
+    let binary = vec![file("usr/lib/a", "\x7fELF")];
+    assert_eq!(
+        scanned_sourcing(binary, &[], "", &["usr/lib/a"]),
+        Vec::<&str>::new()
+    );
 }

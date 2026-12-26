@@ -53,6 +53,9 @@ fn hashes_every_file_and_keeps_the_text_asked_for() {
     assert_eq!((dir.path.as_str(), dir.hash.as_str()), ("usr", ""));
     assert_eq!(unit.text.as_deref(), Some(&b"abc"[..]));
     assert_eq!(other.text, None);
+    // The first bytes are kept either way: they tell a program from a script.
+    assert_eq!(other.head.len(), other.size.min(4) as usize);
+    assert!(unit.head.starts_with(b"abc"));
     assert!(unit.hash.starts_with("ba7816bf") && unit.hash == other.hash);
     let calls = runner.calls();
     assert_eq!((calls[0].program, calls[1].program), ("bsdcat", "bsdtar"));

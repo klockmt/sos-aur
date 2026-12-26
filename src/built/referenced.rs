@@ -11,16 +11,18 @@ use super::script::{Scripts, When};
 use crate::archive::{self, Contents, Entry, Kind};
 use crate::runner::Runner;
 
-/// The paths in the package that the install scripts and hooks name.
+/// The paths in the package that the install scripts and hooks name, as `find`
+/// sees them in the text of each.
 pub fn named<'a>(
     installs: impl Iterator<Item = &'a Entry>,
     scripts: &[&'a Entry],
+    find: fn(&str) -> Vec<String>,
 ) -> BTreeSet<String> {
     let hooks = scripts.iter().filter(|entry| entry.path.ends_with(".hook"));
     let mut named = BTreeSet::new();
     for entry in installs.chain(hooks.copied()) {
         let text = String::from_utf8_lossy(entry.text.as_deref().unwrap_or_default());
-        let paths = commands::paths(&text);
+        let paths = find(&text);
         named.extend(paths.iter().map(|path| place::resolved(path)));
     }
     named
@@ -31,11 +33,30 @@ pub fn named<'a>(
 pub struct Referenced {
     pub installing: BTreeSet<String>,
     pub linked: BTreeSet<String>,
+    /// Those of `installing` that a shell or interpreter is given.
+    pub sourced: BTreeSet<String>,
 }
 
 impl Referenced {
+    pub fn of<'a>(
+        installs: impl Iterator<Item = &'a Entry> + Clone,
+        scripts: &[&'a Entry],
+        linked: BTreeSet<String>,
+    ) -> Self {
+        Self {
+            sourced: named(installs.clone(), scripts, commands::interpreted),
+            installing: named(installs, scripts, commands::paths),
+            linked,
+        }
+    }
+
     fn all(&self) -> BTreeSet<String> {
         self.installing.union(&self.linked).cloned().collect()
+    }
+
+    fn runs(&self, entry: &Entry) -> bool {
+        let sourced = self.sourced.contains(&place::resolved(&entry.path));
+        is_script(entry) || (sourced && !entry.is_binary())
     }
 
     fn when(&self, path: &str) -> When {
@@ -70,17 +91,16 @@ pub fn scan(
     let read = again
         .as_ref()
         .map_or(kept, |read| targets(&read.entries, &named));
-    for entry in read.into_iter().filter(|entry| is_script(entry)) {
+    for entry in read.into_iter().filter(|entry| referenced.runs(entry)) {
         scripts.file(entry, referenced.when(&entry.path), found);
     }
 }
 
 fn is_script(entry: &Entry) -> bool {
-    let text = entry.text.as_deref().unwrap_or_default();
     let named = [".sh", ".bash", ".py"]
         .iter()
         .any(|end| entry.path.ends_with(end));
-    text.starts_with(b"#!") || named
+    entry.head.starts_with(b"#!") || named
 }
 
 #[cfg(test)]
