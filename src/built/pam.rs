@@ -1,9 +1,9 @@
 //! Login settings read as libpam reads them (`pam_line.c`, `pam_misc.c`), and
 //! the modules that go with them.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::files;
 use super::finding::Level::Suspicious;
@@ -34,8 +34,15 @@ pub fn is_settings(path: &str) -> bool {
 
 pub fn judge(resolved: &[(String, &Entry)], installed: &dyn Installed, found: &mut Found) {
     let files = resolved.iter().filter(|(_, e)| e.kind != Kind::Directory);
-    let shipped = files.clone().map(|(path, _)| path.as_str()).collect();
-    let logins = Logins { installed, shipped };
+    let shipped = files
+        .clone()
+        .map(|(path, e)| (path.as_str(), e.kind))
+        .collect();
+    let logins = Logins {
+        installed,
+        package: found.package.clone(),
+        shipped,
+    };
     for (path, entry) in files {
         if is_settings(path) {
             logins.settings(path, entry, found);
@@ -47,8 +54,9 @@ pub fn judge(resolved: &[(String, &Entry)], installed: &dyn Installed, found: &m
 
 struct Logins<'a> {
     installed: &'a dyn Installed,
-    /// Resolved paths of what the archive ships.
-    shipped: BTreeSet<&'a str>,
+    package: String,
+    /// What the archive ships, by resolved path.
+    shipped: BTreeMap<&'a str, Kind>,
 }
 
 impl Logins<'_> {
@@ -57,14 +65,14 @@ impl Logins<'_> {
         // can hide from it a later line that would be read here.
         let cut = entry.text.as_deref().is_some_and(|text| text.contains(&0));
         let cut = cut.then_some("holds a NUL byte, which changes what is read");
-        if let Some(what) = self.overrides(&found.package, path).or(cut) {
+        if let Some(what) = self.overrides(path).or(cut) {
             return found.add(Suspicious, "pam", what, path, &content(entry));
         }
         let Some(text) = entry.text.as_deref() else {
             return files::unread_setting(path, entry, found);
         };
         let lines = lines(&String::from_utf8_lossy(text));
-        if let Some((what, line)) = self.risk(&lines) {
+        if let Some((what, line)) = self.risk(&lines, &self.known(path)) {
             let evidence = format!("{}, {}", short(&line.text), content(entry));
             found.add(Suspicious, "pam", what, path, &evidence);
         } else if !lines.is_empty() {
@@ -73,29 +81,44 @@ impl Logins<'_> {
     }
 
     /// Why `path` takes the place of settings that others rely on.
-    fn overrides(&self, package: &str, path: &str) -> Option<&'static str> {
+    fn overrides(&self, path: &str) -> Option<&'static str> {
         let name = path.strip_prefix("etc/pam.d/")?;
-        let owns = |path: &str| self.installed.owns(package, Path::new(path));
-        if owns(&format!("/{path}")) {
+        if self.owns(path) {
             return None;
         }
         if SHARED.contains(&name) {
             return Some("replaces a login stack that programs share");
         }
         let vendor = format!("/usr/lib/pam.d/{name}");
-        let another = self.installed.exists(Path::new(&vendor)) && !owns(&vendor);
+        let another = self.installed.exists(Path::new(&vendor))
+            && !self.installed.owns(&self.package, Path::new(&vendor));
         another.then_some("overrides the login settings of another package")
     }
 
-    /// The first line that opens a login or brings code from elsewhere.
-    fn risk<'a>(&self, lines: &'a [Line]) -> Option<(&'static str, &'a Line)> {
-        let firm = decided(lines);
-        lines
-            .iter()
-            .find_map(|line| Some((self.why(line, firm)?, line)))
+    fn owns(&self, path: &str) -> bool {
+        let path = Path::new("/").join(path);
+        self.installed.owns(&self.package, &path)
     }
 
-    fn why(&self, line: &Line, firm: bool) -> Option<&'static str> {
+    /// The lines of `path` as the installed version of this package has them.
+    fn known(&self, path: &str) -> Vec<Line> {
+        let absolute = PathBuf::from("/").join(path);
+        let text = self.owns(path).then(|| self.installed.text(&absolute));
+        // With a NUL, libpam may not see all that would be read here.
+        let text = text.flatten().filter(|text| !text.contains('\0'));
+        text.map(|text| lines(&text)).unwrap_or_default()
+    }
+
+    /// The first line that opens a login or brings code from elsewhere.
+    fn risk<'a>(&self, lines: &'a [Line], known: &[Line]) -> Option<(&'static str, &'a Line)> {
+        let firm = decided(lines);
+        lines.iter().find_map(|line| {
+            let what = self.why(line, firm, known.iter().any(|old| line.same(old)))?;
+            Some((what, line))
+        })
+    }
+
+    fn why(&self, line: &Line, firm: bool, known: bool) -> Option<&'static str> {
         if matches!(line.control.as_str(), "include" | "substack") {
             let elsewhere = line.module.contains('/');
             return elsewhere.then_some("takes login settings from another place");
@@ -106,30 +129,41 @@ impl Logins<'_> {
         if line.module.is_empty() {
             return None;
         }
-        self.loads(line, firm)
+        self.loads(line, firm, known)
     }
 
-    fn loads(&self, line: &Line, firm: bool) -> Option<&'static str> {
+    /// `known` says that the installed version has this very line.
+    fn loads(&self, line: &Line, firm: bool, known: bool) -> Option<&'static str> {
         let Some(path) = module_path(&line.module) else {
             return Some("loads a login module from an unusual place");
         };
-        // A link on the way, to a directory too, is the package's as well.
-        let mut way = Path::new(&path).ancestors().filter_map(Path::to_str);
-        if way.any(|part| self.shipped.contains(part)) {
+        if self.brings(&path) && !(known && self.keeps(&path)) {
             return Some("loads a login module that the package ships");
         }
         opens(line, &path, firm).then_some("may let a login in without a password")
     }
 
+    /// Whether the archive holds `module`, or a link on the way to it.
+    fn brings(&self, module: &str) -> bool {
+        let mut way = Path::new(module).ancestors().filter_map(Path::to_str);
+        way.any(|part| self.shipped.contains_key(part))
+    }
+
+    /// Whether `module` replaces a file of the installed version. A link could
+    /// lead anywhere, so it does not count.
+    fn keeps(&self, module: &str) -> bool {
+        let stored = self.shipped.get(module);
+        stored.is_some_and(|kind| *kind != Kind::Symlink) && self.owns(module)
+    }
+
     /// A module does nothing until settings name it. Installed ones may name
     /// a module that is not there, as `-auth optional` lines often do.
     fn module(&self, path: &str, entry: &Entry, found: &mut Found) {
-        let absolute = format!("/{path}");
-        let absolute = Path::new(&absolute);
-        if self.installed.owns(&found.package, absolute) {
+        if self.owns(path) {
             return;
         }
-        if !self.installed.exists(absolute) && self.named(path) {
+        let absolute = Path::new("/").join(path);
+        if !self.installed.exists(&absolute) && self.named(path) {
             let what = "ships a login module that installed settings already load";
             return found.add(Suspicious, "pam-module", what, path, &content(entry));
         }
@@ -157,6 +191,7 @@ struct Line {
     control: String,
     /// The module, or the file that `include` and `substack` name.
     module: String,
+    arguments: Vec<String>,
     text: String,
 }
 
@@ -165,12 +200,25 @@ impl Line {
         let mut rest = text;
         let kind = word(&mut rest);
         let kind = kind.strip_prefix('-').unwrap_or(&kind).to_ascii_lowercase();
+        let control = word(&mut rest).to_ascii_lowercase();
+        let module = word(&mut rest);
+        let mut arguments = Vec::new();
+        while !rest.trim_start_matches(BLANKS).is_empty() {
+            arguments.push(word(&mut rest));
+        }
         Self {
             kind,
-            control: word(&mut rest).to_ascii_lowercase(),
-            module: word(&mut rest),
+            control,
+            module,
+            arguments,
             text: text.trim_matches(BLANKS).into(),
         }
+    }
+
+    /// Whether libpam does the same for both, however they are written.
+    fn same(&self, other: &Self) -> bool {
+        let parts = |line: &Self| (line.kind.clone(), line.control.clone(), line.module.clone());
+        parts(self) == parts(other) && self.arguments == other.arguments
     }
 }
 

@@ -106,4 +106,7 @@ fn finds_what_is_there_and_reads_both_pam_directories() {
     let mut texts = installed.login_files();
     texts.sort();
     assert_eq!(texts, ["one", "two"]);
+    let text = installed.text(Path::new("/etc/pam.d/a"));
+    assert_eq!(text.as_deref(), Some("one"));
+    assert_eq!(installed.text(Path::new("/etc/pam.d/none")), None);
 }

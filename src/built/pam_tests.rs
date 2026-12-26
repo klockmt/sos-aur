@@ -193,6 +193,97 @@ fn a_module_that_installed_settings_already_name_is_asked_about() {
     assert_eq!(judged(&entries, &own), Report::default());
 }
 
+const MINE: &str = "/etc/pam.d/mine";
+const OWN_MODULE: &str = "/usr/lib/security/pam_mine.so";
+
+/// How many findings an update gets whose PAM file holds `new`, when the
+/// installed one holds `old`.
+fn updated(new: &str, installed: &FakeInstalled) -> usize {
+    let entries = [
+        file("etc/pam.d/mine", new),
+        file("usr/lib/security/pam_mine.so", "elf"),
+    ];
+    judged(&entries, installed).findings.len()
+}
+
+fn holding(old: &'static str) -> FakeInstalled {
+    FakeInstalled {
+        owned: &[MINE, OWN_MODULE],
+        texts: Box::leak(Box::new([(MINE, old)])),
+        ..FakeInstalled::default()
+    }
+}
+
+const LINE: &str = "auth [success=1 default=ignore] pam_mine.so try_first_pass debug\n";
+
+#[test]
+fn a_line_the_installed_version_has_for_its_own_module_is_not_asked_again() {
+    for new in [
+        LINE,
+        "  -AUTH\t[success=1 default=ignore]   pam_mine.so \\\n try_first_pass debug # why\n",
+    ] {
+        assert_eq!(updated(new, &holding(LINE)), 0, "{new:?}");
+    }
+}
+
+#[test]
+fn a_new_or_changed_line_for_an_own_module_still_asks() {
+    for new in [
+        "session [success=1 default=ignore] pam_mine.so try_first_pass debug\n",
+        "auth sufficient pam_mine.so try_first_pass debug\n",
+        "auth [success=1 default=ignore] /usr/lib/security/pam_mine.so try_first_pass debug\n",
+        "auth [success=1 default=ignore] pam_mine.so try_first_pass\n",
+        "auth [success=1 default=ignore] pam_mine.so debug try_first_pass\n",
+        "auth [success=1 default=ignore] pam_mine.so try_first_pass debug\nsession optional pam_mine.so\n",
+    ] {
+        assert_eq!(updated(new, &holding(LINE)), 1, "{new:?}");
+    }
+}
+
+#[test]
+fn an_own_module_asks_unless_both_files_are_owned_and_readable() {
+    for owned in [&[MINE][..], &[OWN_MODULE], &[]] {
+        let installed = FakeInstalled {
+            owned,
+            texts: &[(MINE, LINE)],
+            ..FakeInstalled::default()
+        };
+        assert_eq!(updated(LINE, &installed), 1, "{owned:?}");
+    }
+    let unreadable = FakeInstalled {
+        owned: &[MINE, OWN_MODULE],
+        ..FakeInstalled::default()
+    };
+    assert_eq!(updated(LINE, &unreadable), 1);
+    // libpam may not see a line of a file with a NUL.
+    assert_eq!(
+        updated(
+            LINE,
+            &holding(concat!(
+                "x\0\n",
+                "auth [success=1 default=ignore] pam_mine.so try_first_pass debug\n"
+            ))
+        ),
+        1
+    );
+}
+
+/// An update could point its module anywhere, such as into `/tmp`.
+#[test]
+fn an_own_module_that_is_a_link_still_asks() {
+    let entries = [
+        file("etc/pam.d/mine", LINE),
+        link("usr/lib/security/pam_mine.so", Kind::Symlink, "/tmp/x.so"),
+    ];
+    assert_eq!(judged(&entries, &holding(LINE)).findings.len(), 1);
+}
+
+#[test]
+fn an_installed_line_does_not_excuse_a_permit() {
+    let permit = "auth sufficient pam_permit.so\n";
+    assert_eq!(updated(permit, &holding(permit)), 1);
+}
+
 #[test]
 fn words_are_cut_as_libpam_cuts_them() {
     let mut rest = " [a=1 b\\]=2]next  last";

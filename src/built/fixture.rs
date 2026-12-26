@@ -19,12 +19,16 @@ pub struct FakeInstalled {
     pub met: Option<bool>,
     /// What is on the system, and what its PAM files say.
     pub present: &'static [&'static str],
+    /// Further files of `pkg`, and the text of installed files.
+    pub owned: &'static [&'static str],
+    pub texts: &'static [(&'static str, &'static str)],
     pub logins: &'static [&'static str],
 }
 
 impl Installed for FakeInstalled {
     fn owns(&self, package: &str, path: &Path) -> bool {
-        package == "pkg" && path == Path::new(self.path)
+        let mut owned = [self.path].into_iter().chain(self.owned.iter().copied());
+        package == "pkg" && owned.any(|owned| path == Path::new(owned))
     }
 
     fn status(&self, _path: &Path) -> Option<Status> {
@@ -51,6 +55,12 @@ impl Installed for FakeInstalled {
         self.present
             .iter()
             .any(|present| Path::new(present) == path)
+    }
+
+    fn text(&self, path: &Path) -> Option<String> {
+        let mut texts = self.texts.iter();
+        let found = texts.find(|(file, _)| path == Path::new(file));
+        found.map(|(_, text)| text.to_string())
     }
 
     fn login_files(&self) -> Vec<String> {

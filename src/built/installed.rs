@@ -36,6 +36,8 @@ pub trait Installed {
     fn satisfies(&self, dependency: &str) -> Option<bool>;
     /// Whether anything is at `path`, absolute.
     fn exists(&self, path: &Path) -> bool;
+    /// The text of the file at `path`, absolute.
+    fn text(&self, path: &Path) -> Option<String>;
     /// The text of every PAM file of the system.
     fn login_files(&self) -> Vec<String>;
 }
@@ -147,6 +149,11 @@ impl Installed for SystemInstalled {
     fn exists(&self, path: &Path) -> bool {
         let under = path.strip_prefix("/").unwrap_or(path);
         fs::symlink_metadata(self.root.join(under)).is_ok()
+    }
+
+    fn text(&self, path: &Path) -> Option<String> {
+        let under = path.strip_prefix("/").unwrap_or(path);
+        fs::read_to_string(self.root.join(under)).ok()
     }
 
     fn login_files(&self) -> Vec<String> {
