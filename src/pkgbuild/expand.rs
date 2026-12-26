@@ -230,8 +230,8 @@ fn parameter(of: &Expansion, vars: &Vars) -> Result<(Vec<String>, bool), String>
         .ok_or_else(|| format!("${} is not set in the PKGBUILD", of.name))?
         .elements()?;
     let (chosen, many) = select(elements, of.subscript);
-    // Asked before the elements are: an empty array has none to refuse for.
-    if many && !by_element(&of.operator) {
+    // Asked before the elements are: with none there is nothing to refuse for.
+    if (many || chosen.is_empty()) && !by_element(&of.operator) {
         return Err(unworked(&of.operator));
     }
     let changed = chosen.iter().map(|one| apply(one, &of.operator, vars));
@@ -258,10 +258,9 @@ fn select(elements: &[String], subscript: Subscript) -> (Vec<String>, bool) {
         Subscript::Index(index) => index,
         Subscript::None => 0,
     };
-    (
-        vec![elements.get(index).cloned().unwrap_or_default()],
-        false,
-    )
+    // To an element that is not there bash applies no operator: `${x/%/r}` of
+    // an empty array is nothing, of an empty string `r`.
+    (elements.get(index).cloned().into_iter().collect(), false)
 }
 
 /// Only for a value set here: one from the environment could be anything.

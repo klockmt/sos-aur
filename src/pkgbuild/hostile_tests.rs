@@ -264,3 +264,15 @@ fn a_global_replacement_of_a_slash_is_read_as_bash_does() {
         "_u=/a/b//c/\nsource=(\"${_u/#//X}\" \"${_u/%//X}\" \"${_u//%//X}\" \"${_u/a//}\")\n",
     ]);
 }
+
+#[test]
+fn an_element_that_is_not_there_takes_no_operator() {
+    none_disagree(&[
+        "_e=()\nsource=(\"${_e/%//r}\" \"${_e/#/r}\" \"${_e[0]/#/r}\" x)\n",
+        "_a=(x)\nsource=(\"${_a[3]/%/r}\" \"${_a[0]/%/r}\")\n",
+        "_e=()\n_v=${_e/%/r}\nsource=(\"a$_v\")\n",
+        "_e=()\nsource=(\"${#_e}\" \"${_e-evil}\")\n",
+        "_e=()\nsource=(\"${#_e[3]}\")\n",
+        "_s=''\nsource=(\"${_s/%/r}\" \"${_s/#/q}\")\n",
+    ]);
+}
