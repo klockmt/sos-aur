@@ -26,12 +26,8 @@ pub fn author(url: &Url) -> Author {
         return Author::Anyone;
     }
     let path: Vec<&str> = url.path.iter().map(String::as_str).collect();
-    let forge = match host {
-        "github.com" | "codeload.github.com" | "raw.githubusercontent.com" => Forge::GitHub,
-        "api.github.com" => Forge::GitHubApi,
-        "gitlab.com" => Forge::GitLab,
-        "codeberg.org" => Forge::Codeberg,
-        _ => return Author::Owner,
+    let Some(forge) = forge_of(host) else {
+        return Author::Owner;
     };
     if anyones(forge, &path) || pull_reference(&url.fragment) {
         return Author::Anyone;
@@ -50,6 +46,16 @@ enum Forge {
     GitHubApi,
     GitLab,
     Codeberg,
+}
+
+fn forge_of(host: &str) -> Option<Forge> {
+    match host {
+        "github.com" | "codeload.github.com" | "raw.githubusercontent.com" => Some(Forge::GitHub),
+        "api.github.com" => Some(Forge::GitHubApi),
+        "gitlab.com" => Some(Forge::GitLab),
+        "codeberg.org" => Some(Forge::Codeberg),
+        _ => None,
+    }
 }
 
 /// `refs/pull/…` and `refs/merge-requests/…`, which a clone of the project
@@ -81,29 +87,35 @@ fn anyones(forge: Forge, path: &[&str]) -> bool {
 
 /// The part of the path that names a tree, a commit or a blob.
 fn named_by<'a>(host: &str, forge: Forge, path: &[&'a str]) -> Option<&'a str> {
-    let after = |markers: &[&str]| {
-        let at = path.iter().skip(2).position(|p| markers.contains(p))?;
-        path.get(at + 3).copied()
-    };
     match forge {
         Forge::GitHub if host == "raw.githubusercontent.com" => path.get(2).copied(),
         Forge::GitHub if host == "codeload.github.com" => path.get(3).copied(),
-        Forge::GitHub => after(&["archive", "raw", "tarball", "zipball", "commit"]),
+        Forge::GitHub => after_marker(path),
         // `repos/o/r/tarball/X` and `repos/o/r/git/blobs/X`.
         Forge::GitHubApi => match path.get(3..)? {
             ["tarball" | "zipball", name, ..] | ["git", "blobs", name] => Some(name),
             _ => None,
         },
-        Forge::GitLab => {
-            let at = path.iter().position(|p| *p == "-")?;
-            let known = ["archive", "raw", "commit"].contains(path.get(at + 1)?);
-            path.get(at + 2).copied().filter(|_| known)
-        }
+        Forge::GitLab => after_dash(path),
         Forge::Codeberg => match path.get(2..)? {
             ["raw" | "media", "commit", name, ..] | ["archive", name] => Some(name),
             _ => None,
         },
     }
+}
+
+/// `o/r/archive/X` and the like on github.com.
+fn after_marker<'a>(path: &[&'a str]) -> Option<&'a str> {
+    let markers = ["archive", "raw", "tarball", "zipball", "commit"];
+    let at = path.iter().skip(2).position(|p| markers.contains(p))?;
+    path.get(at + 3).copied()
+}
+
+/// `group/project/-/archive/X` and the like on gitlab.com.
+fn after_dash<'a>(path: &[&'a str]) -> Option<&'a str> {
+    let at = path.iter().position(|p| *p == "-")?;
+    let known = ["archive", "raw", "commit"].contains(path.get(at + 1)?);
+    path.get(at + 2).copied().filter(|_| known)
 }
 
 /// A commit id, whole or short, with or without an extension; not a tag that

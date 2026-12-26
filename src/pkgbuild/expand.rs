@@ -52,10 +52,7 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
             }
             Part::Param { of, quoted, .. } => {
                 quoted_somewhere |= quoted;
-                let values = joined(of, parameter(of, vars)?, *quoted);
-                let cost = values.0.iter().map(|one| one.len() + WORD_COST);
-                vars.spend(cost.sum())?;
-                push_parameter(&mut fields, values, *quoted)?;
+                push_expansion(&mut fields, of, *quoted, vars)?;
             }
         }
     }
@@ -63,6 +60,18 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
         return nothing_left(word, quoted_somewhere, vars);
     }
     Ok(fields)
+}
+
+fn push_expansion(
+    fields: &mut Vec<String>,
+    of: &Expansion,
+    quoted: bool,
+    vars: &Vars,
+) -> Result<(), String> {
+    let values = joined(of, parameter(of, vars)?, quoted);
+    let cost = values.0.iter().map(|one| one.len() + WORD_COST);
+    vars.spend(cost.sum())?;
+    push_parameter(fields, values, quoted)
 }
 
 /// What a word that expanded to nothing leaves behind: unquoted, no word.
@@ -154,14 +163,20 @@ fn braces(word: &Word, vars: &Vars) -> Result<Vec<Word>, String> {
     for one in choices.split(',') {
         // Each pair multiplies the words: thirty would fill the memory.
         vars.spend(WORD_COST * word.len() + text.len())?;
-        let mut variant = word.clone();
-        variant[at] = Part::Text {
-            text: format!("{before}{one}{after}"),
-            quoted: false,
-        };
-        all.extend(braces(&variant, vars)?);
+        let chosen = format!("{before}{one}{after}");
+        all.extend(braces(&with_text(word, at, chosen), vars)?);
     }
     Ok(all)
+}
+
+/// `word` with the unquoted text `text` as its part number `at`.
+fn with_text(word: &Word, at: usize, text: String) -> Word {
+    let mut variant = word.clone();
+    variant[at] = Part::Text {
+        text,
+        quoted: false,
+    };
+    variant
 }
 
 /// Braces are expanded first, so an unquoted `$name` can take on what follows.
@@ -271,20 +286,27 @@ fn apply(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String
             suffix,
             longest,
             pattern,
-        } => {
-            let pattern = literal(pattern)?;
-            if pattern.contains('?') && !value.is_ascii() {
-                return Err("characters are counted by the locale".into());
-            }
-            // Every place to cut is tried against the pattern.
-            vars.spend((value.len() + 1).saturating_mul(value.len() + pattern.len() + 1))?;
-            Ok(cut(value, pattern, *suffix, *longest))
-        }
+        } => trimmed(value, pattern, (*suffix, *longest), vars),
         Operator::Replace(rest) => replaced(value, rest, vars),
         _ => Err(format!(
             "the value of an expansion {operator:?} is not worked out"
         )),
     }
+}
+
+fn trimmed(
+    value: &str,
+    pattern: &str,
+    (suffix, longest): (bool, bool),
+    vars: &Vars,
+) -> Result<String, String> {
+    let pattern = literal(pattern)?;
+    if pattern.contains('?') && !value.is_ascii() {
+        return Err("characters are counted by the locale".into());
+    }
+    // Every place to cut is tried against the pattern.
+    vars.spend((value.len() + 1).saturating_mul(value.len() + pattern.len() + 1))?;
+    Ok(cut(value, pattern, suffix, longest))
 }
 
 /// `value` without the shortest or longest end that matches `pattern`.
@@ -369,8 +391,7 @@ fn matches(pattern: &str, text: &str) -> bool {
                 let Some((back, from)) = star else {
                     return false;
                 };
-                (at, read) = (back + 1, from + 1);
-                star = Some((back, read));
+                (at, read, star) = (back + 1, from + 1, Some((back, from + 1)));
             }
         }
     }

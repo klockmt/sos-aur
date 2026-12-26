@@ -20,13 +20,21 @@ fn attachments_and_pull_requests_are_anyones() {
         "https://raw.githubusercontent.com/o/r/refs/pull/3/head/tool",
         "https://codeload.github.com/o/r/tar.gz/refs/pull/3/merge",
         "https://api.github.com/repos/o/r/pulls/3",
+        "git+https://github.com/o/r#tag=refs/pull/3/head",
+    ] {
+        assert_eq!(of(url), Author::Anyone, "{url}");
+    }
+}
+
+#[test]
+fn the_same_on_gitlab_and_codeberg() {
+    for url in [
         "https://gitlab.com/g/p/uploads/0a1b/tool.tar.gz",
         "https://gitlab.com/-/project/5/uploads/0a1b/tool",
         "https://gitlab.com/g/p/-/merge_requests/3.patch",
         "https://codeberg.org/attachments/0a1b",
         "https://codeberg.org/o/r/attachments/0a1b",
         "https://codeberg.org/o/r/pulls/3.patch",
-        "git+https://github.com/o/r#tag=refs/pull/3/head",
         "git+https://gitlab.com/g/p#commit=refs/merge-requests/3/head",
     ] {
         assert_eq!(of(url), Author::Anyone, "{url}");

@@ -92,19 +92,23 @@ impl Walker<'_> {
         };
         // What the environment holds under another name is unknown.
         let known = !conditional && name.starts_with('_') && !word.contains(['$', '~']);
-        let value = match (known, empty) {
-            (false, empty) => Value::Unknown {
-                why: format!("${name} may come from the environment"),
-                array: empty.is_some_and(|all| all.len() > 1),
-            },
-            (true, Some(mut all)) if all.len() > 1 => {
-                all[0] = word.into();
-                Value::Array(all)
-            }
-            (true, _) => Value::Scalar(word.into()),
-        };
-        self.vars.set(name, value);
+        self.vars.set(name, defaulted(name, word, empty, known));
         Ok(())
+    }
+}
+
+/// The value after `:=` or `=` took effect; `empty` is what was there.
+fn defaulted(name: &str, word: &str, empty: Option<Vec<String>>, known: bool) -> Value {
+    match (known, empty) {
+        (false, empty) => Value::Unknown {
+            why: format!("${name} may come from the environment"),
+            array: empty.is_some_and(|all| all.len() > 1),
+        },
+        (true, Some(mut all)) if all.len() > 1 => {
+            all[0] = word.into();
+            Value::Array(all)
+        }
+        (true, _) => Value::Scalar(word.into()),
     }
 }
 

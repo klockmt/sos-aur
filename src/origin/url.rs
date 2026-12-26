@@ -78,8 +78,7 @@ pub fn parse(text: &str) -> Option<Url> {
     let path = segments(tail);
     let host = host_of(address);
     let odd = !user.is_empty() || host.is_empty() || rewritten(rest, tail, &path);
-    let after = rest.split_once('#').map_or("", |(_, fragment)| fragment);
-    let fragment = after.split('?').next().unwrap_or_default().into();
+    let fragment = fragment_of(rest).into();
     Some(Url {
         scheme: scheme.into(),
         host,
@@ -88,6 +87,12 @@ pub fn parse(text: &str) -> Option<Url> {
         fragment,
         odd,
     })
+}
+
+/// What follows `#`, up to a `?`.
+fn fragment_of(rest: &str) -> &str {
+    let after = rest.split_once('#').map_or("", |(_, fragment)| fragment);
+    after.split('?').next().unwrap_or_default()
 }
 
 /// Whether the protocol is a version control one, and what carries it.
