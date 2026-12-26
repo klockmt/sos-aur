@@ -103,6 +103,7 @@ pub fn digests(both: &str) -> &'static Digests {
     Box::leak(Box::new(Digests {
         exact: both.into(),
         answer: both.into(),
+        files: Vec::new(),
     }))
 }
 

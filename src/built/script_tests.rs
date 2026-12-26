@@ -4,7 +4,8 @@ use super::*;
 use crate::archive::Kind;
 use crate::built::fixture::{FakeInstalled, entry, file};
 use crate::test_fakes::FakeRunner;
-use crate::verdict::Report;
+use crate::verdict::{Finding, Report, Severity};
+use crate::vetted::Vetted;
 
 fn traur_says(tier: &str) -> String {
     format!(
@@ -34,12 +35,39 @@ fn installs(installed: &FakeInstalled, tier: &str, script: &str) -> Report {
     let runner = FakeRunner::answering(0, &traur_says(tier));
     let entry = file(".INSTALL", script);
     scanned(installed, runner, |scripts, found| {
-        scripts.install(&entry, found)
+        scripts.install(&entry, &Vetted::default(), found)
     })
 }
 
 fn ids(report: &Report) -> Vec<&str> {
     report.findings.iter().map(|f| f.id.as_str()).collect()
+}
+
+#[test]
+fn what_the_recipe_stage_said_of_this_script_is_not_said_again() {
+    let entry = file(".INSTALL", "true\n");
+    let said = Finding {
+        id: "P-INSTALL-X".into(),
+        severity: Severity::Suspicious,
+        message: "traur: x".into(),
+        detail: Some("curl x".into()),
+        rememberable: true,
+        exact_only: false,
+    };
+    let asked = |hash: &str| {
+        let vetted = Vetted {
+            files: vec![("a.install".into(), hash.into())],
+            said: vec![said.clone()],
+        };
+        let json = traur_says("Sketchy").replace(r#""S""#, r#""P-INSTALL-X""#);
+        let runner = FakeRunner::answering(0, &json);
+        let report = scanned(&FakeInstalled::default(), runner, |scripts, found| {
+            scripts.install(&entry, &vetted, found)
+        });
+        !report.findings.is_empty()
+    };
+    assert!(!asked(&entry.hash));
+    assert!(asked("another script"));
 }
 
 #[test]
@@ -146,13 +174,13 @@ fn a_script_that_cannot_be_read_and_a_failing_traur_are_findings() {
     let none = FakeInstalled::default();
     let binary = entry(".INSTALL", Kind::File);
     let report = scanned(&none, FakeRunner::default(), |scripts, found| {
-        scripts.install(&binary, found)
+        scripts.install(&binary, &Vetted::default(), found)
     });
     assert_eq!(ids(&report), ["unread-script"]);
     let failing = FakeRunner::replying([Err("traur is not installed".into())]);
     let script = file(".INSTALL", "true\n");
     let report = scanned(&none, failing, |scripts, found| {
-        scripts.install(&script, found)
+        scripts.install(&script, &Vetted::default(), found)
     });
     assert_eq!(ids(&report), ["check-failed"]);
     assert!(!report.findings[0].rememberable);

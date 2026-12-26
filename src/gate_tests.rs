@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::rc::Rc;
 
@@ -18,6 +18,8 @@ const BUILD: &str = "-feA --noconfirm --noprepare --holdver -c";
 struct FakeCheck {
     severity: Option<Severity>,
     runs: Rc<Cell<usize>>,
+    /// What the archive check was told the recipe stage said.
+    vetted: Rc<RefCell<Vetted>>,
 }
 
 impl FakeCheck {
@@ -25,6 +27,7 @@ impl FakeCheck {
         Self {
             severity,
             runs: Rc::default(),
+            vetted: Rc::default(),
         }
     }
 
@@ -49,7 +52,8 @@ impl ArchiveCheck for FakeCheck {
     fn name(&self) -> &'static str {
         "fake"
     }
-    fn check(&self, _built: &Built<'_>) -> Result<Report, CheckError> {
+    fn check(&self, built: &Built<'_>) -> Result<Report, CheckError> {
+        self.vetted.replace(built.vetted.clone());
         self.answer()
     }
 }
@@ -161,6 +165,20 @@ fn an_accepted_question_is_not_asked_again() {
     run.terminal.answer = Some(true);
     assert_eq!((run.call(VERIFY), run.call(PREPARE)), (0, 0));
     assert_eq!(run.terminal.asked.len(), 1);
+}
+
+#[test]
+fn the_archive_check_learns_the_recipe_files_and_what_was_said() {
+    let mut run = Run::new(Some(Severity::Suspicious), None);
+    run.terminal.answer = Some(true);
+    fs::write(run.home.path().join("pkg/a.install"), "x").expect("write");
+    assert_eq!(run.call(LIST), 0);
+    run.built();
+    assert_eq!(run.call(BUILD), 0);
+    let vetted = run.archive.vetted.borrow();
+    assert_eq!(vetted.said.len(), 1);
+    assert_eq!(vetted.files.len(), 1, "{:?}", vetted.files);
+    assert_eq!(vetted.files[0].0, "a.install");
 }
 
 #[test]

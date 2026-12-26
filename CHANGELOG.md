@@ -72,6 +72,11 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   setting file capabilities there is suspicious, and so is a script too large
   or too odd to read.
 
+### Changed
+
+- What traur said about an install script at the recipe stage is not asked
+  again when the built archive holds that very file.
+
 ### Security
 
 - A link in a built archive is judged as what it leads to wherever something

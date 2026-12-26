@@ -33,6 +33,7 @@ use crate::listing;
 use crate::runner::Runner;
 use crate::traur::Traur;
 use crate::verdict::{Finding, Report, Severity};
+use crate::vetted::Vetted;
 use finding::{Found, Level, short};
 use installed::{Installed, SystemInstalled};
 use links::Links;
@@ -78,11 +79,11 @@ impl BuiltArchives {
             names: built.declared,
         };
         pkginfo::judge(&info, &declared, &mut found);
-        self.contents(path, &contents, &mut found);
+        self.contents(path, &contents, built.vetted, &mut found);
         found.report()
     }
 
-    fn contents(&self, path: &Path, contents: &Contents, found: &mut Found) {
+    fn contents(&self, path: &Path, contents: &Contents, vetted: &Vetted, found: &mut Found) {
         let installed = self.installed.as_ref();
         let privilege = Privilege { installed };
         let again = self.behind_links(path, contents, found);
@@ -93,7 +94,7 @@ impl BuiltArchives {
         let mut scripts = Scripts::new(&self.traur, installed);
         let installs = entries.iter().filter(|e| e.path == ".INSTALL");
         for entry in installs.clone() {
-            scripts.install(entry, found);
+            scripts.install(entry, vetted, found);
         }
         for entry in &run.scripts {
             let hook = entry.path.ends_with(".hook");

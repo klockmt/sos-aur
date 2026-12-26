@@ -105,6 +105,7 @@ fn a_yes_holds_across_versions_except_what_needs_the_exact_recipe() {
     let pair = |exact: &str| Digests {
         exact: exact.into(),
         answer: "same".into(),
+        files: Vec::new(),
     };
     let mut found = report(Severity::Suspicious, "anywhere");
     let mut generated = report(Severity::Suspicious, "in .SRCINFO")
@@ -133,6 +134,7 @@ fn an_allowance_does_not_survive_a_new_version() {
     let pair = |exact: &str| Digests {
         exact: exact.into(),
         answer: "same".into(),
+        files: Vec::new(),
     };
     let (old, new) = (pair("d1"), pair("d2"));
     let memory = |digests| Memory {

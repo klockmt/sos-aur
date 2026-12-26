@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 use crate::private_dir::PrivateDir;
+use crate::verdict::Severity;
 
 fn started(no_confirm: bool) -> (PrivateDir, Session) {
     let dir = PrivateDir::create(&std::env::temp_dir()).expect("session dir");
@@ -123,4 +124,21 @@ fn keeps_the_aur_urls_and_pending_maintainers() {
     session.record_maintainer(clone, "someone").expect("write");
     let found = session.maintainer(clone).expect("read");
     assert_eq!(found.as_deref(), Some("someone"));
+}
+
+#[test]
+fn keeps_the_recipe_files_and_what_the_recipe_stage_found() {
+    let (_dir, session) = started(false);
+    let clone = Path::new("/x/pkg");
+    assert_eq!(session.said(clone).expect("said"), []);
+    let digests = Digests {
+        exact: "e".into(),
+        answer: "a".into(),
+        files: vec![("a\nb".into(), "f".into())],
+    };
+    session.record_digests(clone, &digests).expect("record");
+    assert_eq!(session.digests(clone).expect("read"), Some(digests));
+    let said = crate::test_fakes::report(Severity::Suspicious, "m").findings;
+    session.record_said(clone, &said).expect("record");
+    assert_eq!(session.said(clone).expect("read"), said);
 }

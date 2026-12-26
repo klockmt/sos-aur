@@ -55,6 +55,23 @@ pub fn from_json(bytes: &[u8]) -> Result<Record, String> {
     })
 }
 
+pub fn findings_to_json(findings: &[Finding]) -> Vec<u8> {
+    let values: Vec<Value> = findings.iter().map(finding_value).collect();
+    Value::from(values).to_string().into_bytes()
+}
+
+pub fn findings_from_json(bytes: &[u8]) -> Result<Vec<Finding>, String> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    findings(&value)
+}
+
+fn findings(value: &Value) -> Result<Vec<Finding>, String> {
+    let listed = value
+        .as_array()
+        .ok_or_else(|| format!("findings {value}, expected a list"))?;
+    listed.iter().map(finding).collect()
+}
+
 fn approval_value(approval: &Approval) -> Value {
     let findings: Vec<Value> = approval.findings.iter().map(finding_value).collect();
     json!({ "digest": approval.digest, "findings": findings })
@@ -82,12 +99,9 @@ fn optional<T>(
 }
 
 fn approval(value: &Value) -> Result<Approval, String> {
-    let listed = value["findings"]
-        .as_array()
-        .ok_or_else(|| format!("findings {}, expected a list", value["findings"]))?;
     Ok(Approval {
         digest: text(&value["digest"])?,
-        findings: listed.iter().map(finding).collect::<Result<_, _>>()?,
+        findings: findings(&value["findings"])?,
     })
 }
 

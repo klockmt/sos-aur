@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::verdict::{Finding, Report, Severity};
+use crate::vetted::Vetted;
 
 /// A recipe about to be handed to makepkg.
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +39,7 @@ pub struct Built<'a> {
     /// one.
     pub declared: &'a [String],
     pub archives: &'a [PathBuf],
+    pub vetted: &'a Vetted,
 }
 
 /// Runs on built archives, before paru installs them.
@@ -163,6 +165,7 @@ mod tests {
             package_base: "base",
             declared: &[],
             archives: &[],
+            vetted: &Vetted::default(),
         });
         assert_eq!(report.verdict(), Verdict::Dangerous);
         assert_eq!(report.findings.len(), 2);

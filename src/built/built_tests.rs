@@ -8,6 +8,7 @@ use crate::private_dir::PrivateDir;
 use crate::runner::Output;
 use crate::test_fakes::FakeRunner;
 use crate::verdict::Verdict;
+use crate::vetted::Vetted;
 
 /// Archives on disk, and the replies bsdcat and bsdtar give for each.
 struct Fixtures {
@@ -60,6 +61,7 @@ impl Fixtures {
             package_base: "base",
             declared: &[],
             archives: &self.paths,
+            vetted: &Vetted::default(),
         };
         checks.check(&built).expect("report")
     }

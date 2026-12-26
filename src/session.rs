@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use crate::aur_urls::AurUrls;
 use crate::digest::Digests;
 use crate::listing;
+use crate::record;
 use crate::sanitize::printable;
+use crate::verdict::Finding;
 
 /// Environment variable naming the session directory.
 pub const VARIABLE: &str = "SOSAUR_SESSION";
@@ -42,6 +44,7 @@ impl Session {
         fs::create_dir(root.join("maintainers"))?;
         fs::create_dir(root.join("digests"))?;
         fs::create_dir(root.join("names"))?;
+        fs::create_dir(root.join("said"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -94,17 +97,36 @@ impl Session {
 
     /// The recipe as it was before the first makepkg call.
     pub fn record_digests(&self, clone_dir: &Path, digests: &Digests) -> io::Result<()> {
-        let lines = format!("{}\n{}", digests.exact, digests.answer);
+        // JSON, as a file name may hold a line break.
+        let files = serde_json::to_string(&digests.files)?;
+        let lines = format!("{}\n{}\n{files}", digests.exact, digests.answer);
         fs::write(self.record("digests", clone_dir)?, lines)
     }
 
     pub fn digests(&self, clone_dir: &Path) -> io::Result<Option<Digests>> {
         let text = self.text("digests", clone_dir)?;
-        let digests = text.as_deref().and_then(|text| text.split_once('\n'));
-        Ok(digests.map(|(exact, answer)| Digests {
+        let mut lines = text.as_deref().unwrap_or_default().lines();
+        let Some((exact, answer)) = lines.next().zip(lines.next()) else {
+            return Ok(None);
+        };
+        let files = serde_json::from_str(lines.next().unwrap_or("[]"))?;
+        Ok(Some(Digests {
             exact: exact.into(),
             answer: answer.into(),
+            files,
         }))
+    }
+
+    /// What the recipe stage found.
+    pub fn record_said(&self, clone_dir: &Path, said: &[Finding]) -> io::Result<()> {
+        let json = record::findings_to_json(said);
+        fs::write(self.record("said", clone_dir)?, json)
+    }
+
+    pub fn said(&self, clone_dir: &Path) -> io::Result<Vec<Finding>> {
+        let stored = read_optional(&self.record("said", clone_dir)?)?;
+        let parsed = stored.map(|json| record::findings_from_json(&json).map_err(invalid));
+        Ok(parsed.transpose()?.unwrap_or_default())
     }
 
     /// The package names `.SRCINFO` declared before any recipe code ran.

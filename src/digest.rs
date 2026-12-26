@@ -23,17 +23,22 @@ use crate::version_blank;
 pub struct Digests {
     pub exact: String,
     pub answer: String,
+    /// Name and SHA-256 of each file of the recipe.
+    pub files: Vec<(String, String)>,
 }
 
 pub fn recipe_digests(dir: &Path, runner: &dyn Runner) -> Result<Digests, String> {
     let (mut exact, mut answer) = (Sha256::new(), Sha256::new());
     let files = recipe_files::list(dir, runner)?;
+    let mut hashes = Vec::new();
     for relative in files.all() {
         let path = dir.join(&relative);
         let failed = |error: io::Error| format!("{}: {error}", path.display());
         let (kind, content) = entry(&path).map_err(failed)?;
         let name = relative.as_os_str().as_bytes();
         add(&mut exact, name, kind, &content);
+        let hashed = matches!(kind, b'f' | b'x');
+        hashes.extend(hashed.then(|| (relative.display().to_string(), hex(&content))));
         if files.tracked.contains(&relative) && relative != Path::new(".SRCINFO") {
             let (kind, content) = answered(&path, &relative, kind, content).map_err(failed)?;
             add(&mut answer, name, kind, &content);
@@ -42,6 +47,7 @@ pub fn recipe_digests(dir: &Path, runner: &dyn Runner) -> Result<Digests, String
     Ok(Digests {
         exact: hex(&exact.finalize()),
         answer: hex(&answer.finalize()),
+        files: hashes,
     })
 }
 
@@ -121,6 +127,15 @@ mod tests {
 
     fn digest(dir: &Path) -> String {
         digests(dir).exact
+    }
+
+    #[test]
+    fn keeps_the_hash_of_each_file() {
+        let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+        fs::write(dir.path().join("a.install"), "abc").expect("write");
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let expected = [("a.install".to_string(), abc.to_string())];
+        assert_eq!(digests(dir.path()).files, expected);
     }
 
     #[test]

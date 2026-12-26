@@ -222,6 +222,18 @@ real_archive_install_script() {
     expect_output '[enabled-unit] i-enable: the install script enables a service: .INSTALL'
     expect_output '[capability] i-cap: the install script sets file capabilities: .INSTALL'
     expect_no_output 'i-talk:'
+    # What the recipe stage said of an unchanged install script is asked once.
+    publish own 1
+    # Two signals, or traur calls the recipe fine and reports neither.
+    python "$here/aur.py" add-file own own.install \
+        <<<'post_install() { modprobe none; cp x /etc/sudoers.d/y; }'
+    recipe_adds own 'install=own.install'
+    # Offline, traur's own pacman hook would stop the install.
+    sudo rm /usr/share/libalpm/hooks/traur.hook
+    on_terminal 'proceed with own? [y/N]=y' -- -S own
+    expect_status 0
+    expect_version own 1-1
+    expect_no_output 'own: .INSTALL: traur:'
 }
 
 # What pacman itself does with an archive: the files it puts on the system.

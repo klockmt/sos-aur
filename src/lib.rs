@@ -44,6 +44,7 @@ pub mod traur_report;
 pub mod unread_files;
 pub mod verdict;
 pub mod version_blank;
+pub mod vetted;
 
 #[cfg(test)]
 mod test_fakes;

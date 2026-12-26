@@ -19,6 +19,7 @@ use crate::srcinfo;
 use crate::store::Records;
 use crate::terminal::Terminal;
 use crate::verdict::{Report, Verdict};
+use crate::vetted::Vetted;
 
 const REJECTED: i32 = 1;
 
@@ -79,6 +80,7 @@ impl Gate<'_> {
             clone_dir: package.dir,
             package_base: package.base,
         });
+        self.session.record_said(package.dir, &report.findings)?;
         if let Some(maintainer) = &report.maintainer {
             self.session.record_maintainer(package.dir, maintainer)?;
         }
@@ -230,10 +232,16 @@ impl Gate<'_> {
             return Ok(true);
         }
         let declared = self.session.names(package.dir)?;
+        let digests = self.session.digests(package.dir)?;
+        let vetted = Vetted {
+            files: digests.map(|digests| digests.files).unwrap_or_default(),
+            said: self.session.said(package.dir)?,
+        };
         let report = self.checks.archive_report(&Built {
             package_base: package.base,
             declared: &declared,
             archives,
+            vetted: &vetted,
         });
         let admitted = self.settle(package, report)?;
         if admitted {

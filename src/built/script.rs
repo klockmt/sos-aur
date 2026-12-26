@@ -14,6 +14,7 @@ use crate::shell_file;
 use crate::synthetic::TextFile;
 use crate::traur::Traur;
 use crate::verdict::{Finding, Severity};
+use crate::vetted::Vetted;
 
 /// A scan takes some 70 ms; pacman itself ships about a hundred scripts.
 const MAX_SCANS: usize = 256;
@@ -45,8 +46,9 @@ impl<'a> Scripts<'a> {
         }
     }
 
-    /// `.INSTALL`, which pacman runs as root.
-    pub fn install(&mut self, entry: &Entry, found: &mut Found) {
+    /// `.INSTALL`, which pacman runs as root. What the recipe stage said about
+    /// this very file is not said again.
+    pub fn install(&mut self, entry: &Entry, vetted: &Vetted, found: &mut Found) {
         let Some(text) = text_of(entry) else {
             return unreadable(entry, found);
         };
@@ -55,7 +57,8 @@ impl<'a> Scripts<'a> {
         }
         // The name picks traur's rules: this one gets the install script's.
         let file = text_file("package.install".into(), text);
-        self.scan(entry, file, When::Installing, found);
+        let said = |finding: &Finding| vetted.repeats(&entry.hash, finding);
+        self.scan(entry, file, When::Installing, &said, found);
     }
 
     fn act(&self, act: &Act, entry: &Entry, found: &mut Found) {
@@ -94,11 +97,18 @@ impl<'a> Scripts<'a> {
             None => text_file("commands.sh".into(), exec::script(&path, &text)),
         };
         if !file.text.is_empty() {
-            self.scan(entry, file, when, found);
+            self.scan(entry, file, when, &|_| false, found);
         }
     }
 
-    fn scan(&mut self, entry: &Entry, file: TextFile, when: When, found: &mut Found) {
+    fn scan(
+        &mut self,
+        entry: &Entry,
+        file: TextFile,
+        when: When,
+        said: &dyn Fn(&Finding) -> bool,
+        found: &mut Found,
+    ) {
         if self.scans >= MAX_SCANS || file.text.len() > MAX_SCRIPT {
             let what = "has more script than is read, from";
             let evidence = content(entry);
@@ -113,7 +123,8 @@ impl<'a> Scripts<'a> {
         self.scans += 1;
         match self.traur.text_findings(&file, &short(&entry.path)) {
             Ok(findings) => {
-                for finding in findings.into_iter().filter_map(|f| counted(f, when)) {
+                let new = findings.into_iter().filter(|finding| !said(finding));
+                for finding in new.filter_map(|f| counted(f, when)) {
                     found.push(renamed(finding, entry, &found.package.clone()));
                 }
             }
