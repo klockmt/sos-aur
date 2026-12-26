@@ -34,6 +34,8 @@ pub struct Invocation {
     pub chroot: Option<bool>,
     /// `--aururl` and `--aurrpcurl`.
     pub aur: AurSettings,
+    /// `--root`, `--dbpath` or `--sysroot`: paru installs somewhere else.
+    pub other_root: bool,
 }
 
 #[derive(Default)]
@@ -58,7 +60,7 @@ pub fn read(args: &[OsString]) -> Invocation {
         } else if let Some(long) = arg.strip_prefix("--") {
             read_long(long, &mut invocation, &mut operation);
         } else if let Some(cluster) = arg.strip_prefix('-') {
-            read_short(cluster, &mut operation);
+            read_short(cluster, &mut invocation, &mut operation);
         }
     }
     invocation.may_build = may_build(&operation);
@@ -85,6 +87,7 @@ fn read_long(long: &str, invocation: &mut Invocation, operation: &mut Operation)
         "noconfirm" => invocation.no_confirm = true,
         "confirm" => invocation.no_confirm = false,
         "makepkg" => invocation.own_makepkg = true,
+        "root" | "dbpath" | "sysroot" => invocation.other_root = true,
         "chroot" => invocation.chroot = Some(true),
         "nochroot" => invocation.chroot = Some(false),
         "sync" => operation.sync = true,
@@ -96,10 +99,11 @@ fn read_long(long: &str, invocation: &mut Invocation, operation: &mut Operation)
     }
 }
 
-fn read_short(cluster: &str, operation: &mut Operation) {
+fn read_short(cluster: &str, invocation: &mut Invocation, operation: &mut Operation) {
     for flag in cluster.chars() {
         // The rest of the cluster is the value of --dbpath or --root.
         if flag == 'b' || flag == 'r' {
+            invocation.other_root = true;
             return;
         }
         operation.sync |= flag == 'S';
@@ -179,6 +183,19 @@ mod tests {
         assert_eq!(found.rpc.as_deref(), Some("https://r?k=1"));
         assert_eq!(read_words("-S -- --aururl x").aur, AurSettings::default());
         assert_eq!(read_words("--aururl").aur.git, None);
+    }
+
+    #[test]
+    fn notes_when_paru_installs_under_another_root() {
+        for words in [
+            "--root /x -S a",
+            "--dbpath=/x -S a",
+            "-S --sysroot /x",
+            "-r /x -S a",
+        ] {
+            assert!(read_words(words).other_root, "{words}");
+        }
+        assert!(!read_words("-Syu --noconfirm -- --root").other_root);
     }
 
     #[test]

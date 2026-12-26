@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
 
 use rustix::process::{Signal, set_parent_process_death_signal};
+use sos_aur::after::channel::Ask;
 use sos_aur::allow_command;
 use sos_aur::aur_urls::{self, AurSettings, AurUrls};
 use sos_aur::builtin::{self, Outside};
@@ -89,6 +90,9 @@ fn run_gate(args: &[OsString]) -> ExitCode {
         runner: outside.runner.as_ref(),
         terminal: &mut terminal,
         makepkg: &mut SystemMakepkg::new(&session, &dir, outside.runner.as_ref()),
+        baseline: &Ask {
+            session: session.root().into(),
+        },
     };
     let status = gate.answer(&dir, args, &mut io::stdout().lock());
     ExitCode::from(u8::try_from(status).unwrap_or(1))

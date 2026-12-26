@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use crate::after::channel::Baseline;
 use crate::approval::{self, Memory};
 use crate::checks::{Built, Checks, Recipe};
 use crate::digest::recipe_digests;
@@ -32,6 +33,7 @@ pub struct Gate<'a> {
     pub runner: &'a dyn Runner,
     pub terminal: &'a mut dyn Terminal,
     pub makepkg: &'a mut dyn Makepkg,
+    pub baseline: &'a dyn Baseline,
 }
 
 /// One clone directory.
@@ -286,8 +288,22 @@ impl Gate<'_> {
         let admitted = self.settle(package, report)?;
         if admitted {
             self.remember_admission(package)?;
+            self.before_install(package)?;
         }
         Ok(admitted)
+    }
+
+    /// paru installs after this, so what the system looks like is noted now. It
+    /// only reports, so a failure lets the package on.
+    fn before_install(&mut self, package: &Package<'_>) -> io::Result<()> {
+        self.session.record_install_point(package.dir)?;
+        if let Err(error) = self.baseline.before_install() {
+            let why = printable(&error.to_string());
+            self.terminal.tell(&format!(
+                "sos-aur: cannot note the system before the install: {why}"
+            ));
+        }
+        Ok(())
     }
 
     /// paru installs after this, so the package counts as approved.

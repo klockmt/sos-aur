@@ -1,6 +1,7 @@
 //! What one paru run remembers between the separate gate processes. Anything
 //! missing or malformed is an error, which the gate turns into a rejection.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -48,6 +49,7 @@ impl Session {
         fs::create_dir(root.join("names"))?;
         fs::create_dir(root.join("keys"))?;
         fs::create_dir(root.join("said"))?;
+        fs::create_dir(root.join("installs"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -233,6 +235,34 @@ impl Session {
         fs::write(self.record("listings", clone_dir)?, listed)
     }
 
+    /// paru may install this package from here on.
+    pub fn record_install_point(&self, clone_dir: &Path) -> io::Result<()> {
+        fs::write(self.record("installs", clone_dir)?, "")
+    }
+
+    /// The names of the packages paru may have installed, from their archive
+    /// names; `None` when the gate let none get that far.
+    pub fn installing(&self) -> io::Result<Option<BTreeSet<String>>> {
+        let bases = self.entries("installs")?;
+        let mut names = BTreeSet::new();
+        for base in &bases {
+            let listed = self.listing(Path::new(base))?.unwrap_or_default();
+            names.extend(listed.iter().filter_map(|path| package_name_of(path)));
+        }
+        Ok((!bases.is_empty()).then_some(names))
+    }
+
+    /// The package bases the gate decided on.
+    pub fn decided(&self) -> io::Result<BTreeSet<String>> {
+        self.entries("decisions")
+    }
+
+    fn entries(&self, kind: &str) -> io::Result<BTreeSet<String>> {
+        fs::read_dir(self.root.join(kind))?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
     pub fn record_skip(&self, package_base: &str, reason: &str) -> io::Result<()> {
         let line = format!("{}\t{}\n", printable(package_base), printable(reason));
         let path = self.root.join("skipped");
@@ -252,6 +282,13 @@ impl Session {
             .ok_or_else(|| invalid(format!("{} has no directory name", clone_dir.display())))?;
         Ok(self.root.join(kind).join(name))
     }
+}
+
+/// `name` of `name-version-release-arch.pkg.tar.zst`.
+fn package_name_of(archive: &Path) -> Option<String> {
+    let file = archive.file_name()?.to_str()?;
+    let stem = &file[..file.find(".pkg.tar").or_else(|| file.find(".tar"))?];
+    stem.rsplitn(4, '-').nth(3).map(String::from)
 }
 
 fn parse_skip(line: &str) -> Option<Skip> {

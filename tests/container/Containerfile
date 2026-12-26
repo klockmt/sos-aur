@@ -36,6 +36,15 @@ RUN git clone -q https://aur.archlinux.org/traur.git \
     && PKGDEST=/home/builder/traur-out makepkg --noconfirm --nocheck \
     && rm -f /home/builder/traur-out/*-debug-*
 
+# A second repository of real packages, with users, units, hooks and settings
+# of their own, for what is told after an install.
+FROM base AS realrepo
+RUN mkdir /opt/real-repo \
+    && pacman -Sw --noconfirm --cachedir /opt/real-repo \
+        cronie openssh nginx polkit avahi chrony fish zsh \
+    && repo-add -q /opt/real-repo/real.db.tar.gz /opt/real-repo/*.pkg.tar.zst \
+    && chmod -R a+rX /opt/real-repo
+
 # The program under test: the release binary, and one that can force verdicts.
 # The build context is the repository root.
 FROM paru AS sosaur
@@ -53,6 +62,7 @@ COPY --from=sosaur /home/builder/sos-aur/target-test/release/sos-aur /opt/sos-au
 # Not installed: only the scenarios about the real traur install it, so its
 # pacman hook stays out of the others.
 COPY --from=traur /home/builder/traur-out/ /opt/traur-pkg/
+COPY --from=realrepo /opt/real-repo/ /opt/real-repo/
 USER builder
 WORKDIR /home/builder
 # The offline pacman setup every scenario starts from, built once: makepkg is

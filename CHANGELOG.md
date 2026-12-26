@@ -6,6 +6,17 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A report after the install. When AUR packages were installed or upgraded,
+  what changed on the system during the run is listed: enabled services, cron,
+  autostart, pacman hooks, `ld.so.preload`, users and group members, sudo and
+  polkit rules, SSH keys and settings, shell startup files, programs that come
+  before the system's, and sos-aur and paru themselves. Each line says whose
+  file it is, how to look at it and how to undo it, and names the snap-pac
+  snapshot taken before the install. Nothing is asked, blocked or changed. What
+  pacman shows a package installed during the run to have shipped is left out;
+  what needs root to read is said to be not read. When nothing was installed
+  from the AUR, nothing is read or said. It goes to standard error.
+
 - Download origin check for recipes that install programs built elsewhere
   (`-bin` and `-appimage` names, packaged formats, a platform in a file name,
   or nothing compiled for one architecture). Before the build it says where

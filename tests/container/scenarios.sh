@@ -250,6 +250,8 @@ source /tests/isolation.sh
 source /tests/builds.sh
 # shellcheck source=tests/container/origin.sh
 source /tests/origin.sh
+# shellcheck source=tests/container/after.sh
+source /tests/after.sh
 
 setup >/dev/null || exit 2
 "$@"

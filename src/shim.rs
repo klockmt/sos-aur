@@ -2,14 +2,19 @@
 
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::io::{self, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+use crate::after::attribute::Run;
+use crate::after::setup::Environment;
+use crate::after::watch::{Recorded, Watch};
 use crate::aur_urls::{self, AurUrls};
 use crate::paru_args::{self, Invocation};
 use crate::paru_conf::{self, ParuConf, Sources};
 use crate::private_dir::PrivateDir;
+use crate::runner::SystemRunner;
 use crate::session::{self, Session};
 use crate::summary::summary;
 use crate::{real_paru, supervise};
@@ -36,7 +41,7 @@ pub fn run(args: &[OsString]) -> Result<ExitStatus, String> {
         refuse_bypass(&invocation, &conf)?;
         urls = Some(aur_urls::resolve(&invocation.aur, &conf.aur));
     }
-    run_gated(&paru, &own, args, invocation.no_confirm, urls)
+    run_gated(&paru, &own, args, &invocation, urls)
 }
 
 pub fn load_conf() -> Result<ParuConf, String> {
@@ -78,15 +83,12 @@ fn run_gated(
     paru: &Path,
     own: &Path,
     args: &[OsString],
-    no_confirm: bool,
+    invocation: &Invocation,
     urls: Option<AurUrls>,
 ) -> Result<ExitStatus, String> {
     let failed = |error: std::io::Error| format!("cannot run {}: {error}", paru.display());
-    let parent = session_parent(env::var_os("XDG_RUNTIME_DIR"));
-    let dir = PrivateDir::create(&parent).map_err(failed)?;
-    // On disk: downloads can outgrow the runtime directory, held in memory.
-    let scratch = PrivateDir::create(Path::new("/var/tmp"))
-        .map_err(|error| format!("cannot create a build directory in /var/tmp: {error}"))?;
+    let (dir, scratch) = private_dirs().map_err(failed)?;
+    let no_confirm = invocation.no_confirm;
     let session = prepare(dir.path(), scratch.path(), no_confirm, urls).map_err(failed)?;
     let gate = dir.path().join(GATE_NAME);
     symlink(own, &gate).map_err(failed)?;
@@ -94,9 +96,69 @@ fn run_gated(
     command
         .args(paru_line(&gate, args))
         .env(session::VARIABLE, session.root());
+    // A query or a search can install nothing, so nothing is read for it.
+    let may_build = invocation.may_build;
+    let watch = may_build.then(|| watch(&session, own, invocation.other_root));
     let status = supervise::run(&mut command).map_err(failed)?;
     report(&session);
+    if let Some(watch) = watch {
+        after_install(watch, &session);
+    }
     Ok(status)
+}
+
+/// The session's directory, and one for what builds write.
+fn private_dirs() -> io::Result<(PrivateDir, PrivateDir)> {
+    let parent = session_parent(env::var_os("XDG_RUNTIME_DIR"));
+    let dir = PrivateDir::create(&parent)?;
+    // On disk: downloads can outgrow the runtime directory, held in memory.
+    let scratch = PrivateDir::create(Path::new("/var/tmp")).map_err(|error| {
+        let why = format!("cannot create a build directory in /var/tmp: {error}");
+        io::Error::other(why)
+    })?;
+    Ok((dir, scratch))
+}
+
+fn watch(session: &Session, own: &Path, other_root: bool) -> Watch {
+    if other_root {
+        return Watch::unable("paru installs under another root");
+    }
+    let runner = SystemRunner::from_env();
+    let sources = Environment {
+        variable: &|name| env::var_os(name),
+        runner: &runner,
+        system: "/".into(),
+        own: own.into(),
+    }
+    .sources();
+    let root = session.root().to_path_buf();
+    let names = move || {
+        let session = Session::open(&root).and_then(|session| session.installing());
+        session.ok().flatten().unwrap_or_default()
+    };
+    Watch::start(session.root(), sources, Box::new(names))
+}
+
+fn after_install(watch: Watch, session: &Session) {
+    // A session that cannot be read may have installed anything.
+    let installing = session
+        .installing()
+        .unwrap_or_else(|_| Some(Default::default()));
+    let recorded = Recorded {
+        install_point: installing.is_some(),
+        run: Run {
+            aur: installing.unwrap_or_default(),
+            decided: session.decided().unwrap_or_default(),
+        },
+    };
+    if let Some(text) = watch.finish(recorded, &SystemRunner::from_env()) {
+        say(&text);
+    }
+}
+
+/// A closed terminal must not change how we end: paru's status is passed on.
+fn say(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
 }
 
 fn prepare(
@@ -136,10 +198,10 @@ fn report(session: &Session) {
     match session.skips() {
         Ok(skips) => {
             if let Some(text) = summary(&skips) {
-                eprintln!("{text}");
+                say(&text);
             }
         }
-        Err(error) => eprintln!("sos-aur: cannot list skipped packages: {error}"),
+        Err(error) => say(&format!("sos-aur: cannot list skipped packages: {error}")),
     }
 }
 

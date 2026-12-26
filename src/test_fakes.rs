@@ -1,11 +1,12 @@
 //! Stand-ins for the terminal and makepkg in unit tests.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
 
+use crate::after::channel::Baseline;
 use crate::digest::Digests;
 use crate::makepkg::Makepkg;
 use crate::record::Record;
@@ -13,6 +14,23 @@ use crate::runner::{Call, Output, Runner};
 use crate::store::Records;
 use crate::terminal::Terminal;
 use crate::verdict::{Finding, Notice, Report, Severity};
+
+/// Counts how often it was told an install may follow.
+#[derive(Default)]
+pub struct FakeBaseline {
+    pub asked: Cell<usize>,
+    pub broken: bool,
+}
+
+impl Baseline for FakeBaseline {
+    fn before_install(&self) -> io::Result<()> {
+        self.asked.set(self.asked.get() + 1);
+        match self.broken {
+            true => Err(io::Error::other("no shim")),
+            false => Ok(()),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct FakeTerminal {

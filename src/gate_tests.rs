@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::*;
 use crate::checks::{ArchiveCheck, Built, CheckError, RecipeCheck};
 use crate::private_dir::PrivateDir;
-use crate::test_fakes::{FakeMakepkg, FakeRecords, FakeRunner, FakeTerminal, report};
+use crate::test_fakes::{FakeBaseline, FakeMakepkg, FakeRecords, FakeRunner, FakeTerminal, report};
 use crate::verdict::Severity;
 
 const VERIFY: &str = "--verifysource -Af -Cc";
@@ -69,6 +69,7 @@ struct Run {
     makepkg: FakeMakepkg,
     records: FakeRecords,
     stdout: Vec<u8>,
+    baseline: FakeBaseline,
 }
 
 impl Run {
@@ -96,6 +97,7 @@ impl Run {
             },
             records: FakeRecords::default(),
             stdout: Vec::new(),
+            baseline: FakeBaseline::default(),
         }
     }
 
@@ -116,6 +118,7 @@ impl Run {
             runner: &FakeRunner::default(),
             terminal: &mut self.terminal,
             makepkg: &mut self.makepkg,
+            baseline: &self.baseline,
         };
         gate.answer(&self.home.path().join("pkg"), &args, &mut self.stdout)
     }
@@ -150,6 +153,50 @@ fn a_clean_package_gets_all_four_calls_and_one_recipe_check() {
     assert_eq!(run.recipe.runs.get(), 1);
     assert_eq!(run.stdout, run.makepkg.listing);
     assert_eq!(run.skips(), 0);
+}
+
+#[test]
+fn the_system_is_noted_once_an_archive_passes_and_not_before() {
+    let mut run = Run::new(None, None);
+    assert_eq!(
+        (run.call(VERIFY), run.call(PREPARE), run.call(LIST)),
+        (0, 0, 0)
+    );
+    assert_eq!(run.baseline.asked.get(), 0, "nothing can be installed yet");
+    assert_eq!(run.session.installing().expect("installing"), None);
+    run.built();
+    assert_eq!(run.call(BUILD), 0);
+    assert_eq!(run.baseline.asked.get(), 1);
+    let installing = run.session.installing().expect("installing");
+    assert_eq!(
+        installing,
+        Some(["pkg".to_string(), "pkg-debug".to_string()].into())
+    );
+}
+
+#[test]
+fn a_rejected_archive_notes_nothing_and_a_cached_one_notes_at_the_listing() {
+    let mut run = Run::new(None, Some(Severity::Dangerous));
+    run.built();
+    assert_eq!((run.call(VERIFY), run.call(LIST)), (0, 1));
+    assert_eq!(run.baseline.asked.get(), 0);
+    let mut cached = Run::new(None, None);
+    cached.built();
+    assert_eq!(cached.call(LIST), 0);
+    assert_eq!(cached.baseline.asked.get(), 1);
+}
+
+#[test]
+fn a_snapshot_that_cannot_be_taken_is_said_and_the_package_goes_on() {
+    let mut run = Run::new(None, None);
+    run.baseline.broken = true;
+    run.built();
+    assert_eq!(run.call(LIST), 0);
+    let told = run.terminal.told.join("\n");
+    assert!(
+        told.contains("cannot note the system before the install: no shim"),
+        "{told}"
+    );
 }
 
 #[test]
