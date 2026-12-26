@@ -120,7 +120,6 @@ impl<'a> Comparison<'a> {
     fn expected(&self, subject: Subject, change: &Change) -> bool {
         subject == Subject::Accounts && self.told_as_accounts(change)
             || self.is_passing(&change.path)
-            || self.is_keyring(&change.path)
     }
 
     /// `None` when pacman put it there.
@@ -136,11 +135,15 @@ impl<'a> Comparison<'a> {
     }
 
     fn owner_of_gone(&self, path: &Path, listed: &BTreeMap<PathBuf, String>) -> Option<Owner> {
-        match listed.get(path) {
-            Some(entry) => Some(Owner::Untouched(name_of(entry).into())),
-            // pacman removed what a package no longer has.
-            None => (!self.before.owners.contains_key(path)).then_some(Owner::Nobody),
+        if let Some(entry) = listed.get(path) {
+            return Some(Owner::Untouched(name_of(entry).into()));
         }
+        let Some(entry) = self.before.owners.get(path) else {
+            return Some(Owner::Nobody);
+        };
+        // pacman takes a file away only with its package, or when replacing it.
+        let stayed = self.after.installed.contains_key(entry) && !self.fresh.contains(entry);
+        stayed.then(|| Owner::Untouched(name_of(entry).into()))
     }
 
     /// The `.pacnew` and `.pacsave` files pacman writes beside configuration.
@@ -252,16 +255,6 @@ impl<'a> Comparison<'a> {
     fn is_passing(&self, path: &Path) -> bool {
         let transient = self.sources.layout.system.join("run/systemd/transient");
         path.parent() == Some(&*transient) && path.extension().is_none_or(|end| end != "timer")
-    }
-
-    /// pacman's own keyring, after a keyring package from a repository.
-    fn is_keyring(&self, path: &Path) -> bool {
-        let system = &self.sources.layout.system;
-        path == system.join("etc/pacman.d/gnupg/pubring.gpg")
-            && self.fresh.iter().any(|entry| {
-                let name = name_of(entry);
-                name.ends_with("-keyring") && !self.run.aur.contains(name)
-            })
     }
 }
 

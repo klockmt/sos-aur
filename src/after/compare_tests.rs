@@ -130,23 +130,6 @@ fn pacnew_is_silent_only_when_it_is_what_the_package_shipped() {
 }
 
 #[test]
-fn the_keyring_may_change_after_a_keyring_package_from_a_repository() {
-    for (name, aur, silent) in [
-        ("archlinux-keyring-1-1", &[][..], true),
-        ("evil-keyring-1-1", &["evil-keyring"][..], false),
-        ("tool-1-1", &[][..], false),
-    ] {
-        let system = FakeSystem::new();
-        system.write("etc/pacman.d/gnupg/pubring.gpg", "a");
-        let found = told(&system, aur, || {
-            system.install(name, &[]);
-            system.append("etc/pacman.d/gnupg/pubring.gpg", "b");
-        });
-        assert_eq!(found.is_empty(), silent, "{name}: {found:?}");
-    }
-}
-
-#[test]
 fn users_declared_by_a_repository_package_are_silent_and_aur_ones_named() {
     for (aur, uid, declared) in [(false, 70, None), (true, 70, Some("pg")), (false, 0, None)] {
         let system = FakeSystem::new();
@@ -347,5 +330,22 @@ fn a_records_directory_replaced_by_a_link_is_told() {
     assert_eq!(
         entries(&system, &found),
         ["home/u/.local/state/sos-aur/packages nobody"]
+    );
+}
+
+/// Dropping the name from the list is how a deletion would be passed off.
+#[test]
+fn a_file_gone_from_a_package_that_stayed_is_told() {
+    let system = FakeSystem::new();
+    system.write("usr/share/libalpm/hooks/guard.hook", "x");
+    system.install("guard-1-1", &["usr/share/libalpm/hooks/guard.hook"]);
+    let found = told(&system, &[], || {
+        system.remove("usr/share/libalpm/hooks/guard.hook");
+        system.write("var/lib/pacman/local/guard-1-1/files", "%FILES%\n\n");
+        system.log("[ALPM] installed other");
+    });
+    assert_eq!(
+        entries(&system, &found),
+        ["usr/share/libalpm/hooks/guard.hook untouched guard"]
     );
 }
