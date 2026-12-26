@@ -31,7 +31,7 @@ pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
 }
 
 /// Catching an ignored signal would also un-ignore it in the child (nohup).
-fn heeded() -> io::Result<Vec<i32>> {
+pub(crate) fn heeded() -> io::Result<Vec<i32>> {
     let ignored = ignored_mask(&fs::read_to_string("/proc/self/status")?)?;
     Ok(FORWARDED
         .into_iter()

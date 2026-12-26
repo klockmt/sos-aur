@@ -31,8 +31,12 @@ impl Outside {
     /// # Ok::<(), String>(())
     /// ```
     pub fn from_env(rpc_url: String) -> Result<Self, String> {
+        Self::with_runner(Rc::new(SystemRunner::from_env()), rpc_url)
+    }
+
+    /// Like `from_env`, running programs through `runner`.
+    pub(crate) fn with_runner(runner: Rc<dyn Runner>, rpc_url: String) -> Result<Self, String> {
         let state = store::state_dir(env::var_os("XDG_STATE_HOME"), env::var_os("HOME"))?;
-        let runner: Rc<dyn Runner> = Rc::new(SystemRunner::from_env());
         Ok(Self {
             rpc: Rc::new(AurRpc::new(runner.clone(), rpc_url)),
             records: Rc::new(FileRecords::new(state)),
@@ -76,7 +80,7 @@ pub fn checks(outside: &Outside) -> Checks {
 }
 
 /// GitHub's, and nothing in a release build can say otherwise.
-fn forge_api() -> String {
+pub(crate) fn forge_api() -> String {
     #[cfg(feature = "test-checks")]
     if let Some(mock) = crate::test_checks::forge_api() {
         return mock;

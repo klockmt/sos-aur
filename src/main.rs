@@ -17,6 +17,7 @@ use sos_aur::enable::Setup;
 use sos_aur::gate::Gate;
 use sos_aur::makepkg::{SystemMakepkg, exit_code};
 use sos_aur::sanitize::printable;
+use sos_aur::scan;
 use sos_aur::session::{self, Session};
 use sos_aur::shim;
 use sos_aur::terminal::{Terminal, Tty};
@@ -114,6 +115,12 @@ const HELP: &str = "Checks AUR packages that paru builds and installs.
   sos-aur disable          remove that link
   sos-aur check <package>  check the AUR recipe without building anything
                            exit 0 clean, 1 suspicious or dangerous, 2 error
+  sos-aur scan             check the installed AUR packages and the system
+                           entries no package owns; changes nothing
+                           exit 0 nothing to look at, 1 something to look at,
+                           3 nothing found but not all could be checked, 2 error
+                           (traur's `traur scan` also weighs votes, comments
+                           and maintainer history, which this does not)
   sos-aur allow <package>  let through what the last block of <package> showed,
                            for that exact recipe";
 
@@ -124,6 +131,7 @@ fn run_command(args: &[OsString]) -> ExitCode {
         [Some("disable")] => with_setup(|setup| setup.disable()),
         [Some("allow"), Some(name)] => run_allow(name),
         [Some("check"), Some(name)] => return show_checked(run_check(name)),
+        [Some("scan")] => return ExitCode::from(scan::command::run()),
         [Some("--help" | "-h" | "help")] => Ok(vec![HELP.into()]),
         _ => {
             eprintln!("sos-aur: got {args:?}, expected a command:\n{HELP}");
