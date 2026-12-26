@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::bwrap::{Bind, CCACHE, CONFIG, HOME, KEYS};
+use super::bwrap::{Bind, CCACHE, CONFIG, HOME, KEYS, RUSTUP};
 use crate::runner::{Call, Runner};
 
 const SYSTEM_CONFIG: &str = "/etc/makepkg.conf";
@@ -72,24 +72,34 @@ fn accounts(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()
 }
 
 /// rustup's toolchains, without the rest: settings.toml also records the
-/// directories the user works in.
+/// directories the user works in. rustup creates directories in its home, even
+/// with every toolchain there, so it gets a writable one of its own.
 fn rustup(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()> {
     let root = user
         .directory("RUSTUP_HOME")
         .unwrap_or_else(|| user.home.join(".rustup"));
-    if !root.join("toolchains").is_dir() {
+    let toolchains = root.join("toolchains");
+    if !toolchains.is_dir() {
         return Ok(());
     }
-    private.read_only.push(Bind::same(&root.join("toolchains")));
+    let own = dir.join("rustup");
+    fs::create_dir_all(&own)?;
+    private.writable.push(Bind::new(own, RUSTUP));
+    let inside = Path::new(RUSTUP);
+    private
+        .read_only
+        .push(Bind::new(toolchains, inside.join("toolchains")));
     let settings = root.join("settings.toml");
     if settings.is_file() {
         let copy = dir.join("rustup-settings.toml");
         fs::write(&copy, top_level(&fs::read_to_string(&settings)?))?;
-        private.read_only.push(Bind::new(copy, settings));
+        private
+            .read_only
+            .push(Bind::new(copy, inside.join("settings.toml")));
     }
     private
         .environment
-        .push(("RUSTUP_HOME".into(), root.clone().into()));
+        .push(("RUSTUP_HOME".into(), RUSTUP.into()));
     private.fixed.push(root);
     Ok(())
 }

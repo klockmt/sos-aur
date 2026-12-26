@@ -37,7 +37,7 @@ readonly scenarios=(
     isolation_keystrokes isolation_interrupt
     build_c_program build_split build_git_version build_aur_dependency
     build_cached build_private_home build_shared_directories build_signed_source
-    build_failing_recipe
+    build_failing_recipe build_rustup_home
     refuse_without_bwrap refuse_broken_bwrap refuse_signing
 )
 

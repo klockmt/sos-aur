@@ -57,7 +57,7 @@ fn the_accounts_hold_only_the_builder() {
 }
 
 #[test]
-fn rustup_gives_toolchains_and_no_directory_overrides() {
+fn rustup_gets_its_own_home_with_the_toolchains_and_no_overrides() {
     let fixture = Fixture::new();
     fixture.file("home/.rustup/toolchains/stable/bin/cargo", "");
     let settings = "default_toolchain = \"stable\"\n[overrides]\n\"/w\" = \"x\"\n";
@@ -68,7 +68,14 @@ fn rustup_gives_toolchains_and_no_directory_overrides() {
         .run(&[], |user| prepare(&dir, user))
         .expect("prepare");
     let root = fixture.path("home/.rustup");
-    assert!(targets(&private).contains(&root.join("toolchains")));
+    // rustup creates directories in its home, so that cannot be read-only.
+    let own = Bind::new(dir.join("rustup"), "/build/rustup");
+    assert!(private.writable.contains(&own));
+    let toolchains = Bind::new(root.join("toolchains"), "/build/rustup/toolchains");
+    assert!(private.read_only.contains(&toolchains));
+    assert!(targets(&private).contains(&"/build/rustup/settings.toml".into()));
+    let variable = ("RUSTUP_HOME".into(), "/build/rustup".into());
+    assert!(private.environment.contains(&variable));
     assert!(!targets(&private).contains(&root));
     let copy = fs::read_to_string(dir.join("rustup-settings.toml")).expect("copy");
     assert_eq!(copy, "default_toolchain = \"stable\"\n");

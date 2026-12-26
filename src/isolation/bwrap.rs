@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 pub const HOME: &str = "/build/home";
 pub const CONFIG: &str = "/build/config";
 pub const GNUPG: &str = "/build/gnupg";
+pub const RUSTUP: &str = "/build/rustup";
 pub const KEYS: &str = "/build/keys";
 pub const CCACHE: &str = "/build/ccache";
 

@@ -199,3 +199,21 @@ build_failing_recipe() {
     expect_absent good
     expect_report_lacks good 'went on'
 }
+
+# rustup creates directories in its home. It gets one of its own, holding the
+# toolchains read-only and settings without the directory overrides.
+build_rustup_home() {
+    mkdir -p "$HOME/.rustup/toolchains/stable"
+    echo real >"$HOME/.rustup/toolchains/stable/mark"
+    printf 'default_toolchain = "stable"\n[overrides]\n"%s" = "x"\n' "$HOME/work" \
+        >"$HOME/.rustup/settings.toml"
+    use_shim "$installed"
+    adds good 'prepare() { mkdir -p "$RUSTUP_HOME/update-hashes" "$RUSTUP_HOME/tmp"; }'
+    adds good 'build() { cat "$RUSTUP_HOME/toolchains/stable/mark" "$RUSTUP_HOME/settings.toml" >"$startdir/report"; touch "$RUSTUP_HOME/toolchains/stable/mark" 2>/dev/null || echo frozen >>"$startdir/report"; }'
+    run_paru -S --noconfirm good
+    expect_status 0
+    expect_report_has good real
+    expect_report_has good default_toolchain
+    expect_report_has good frozen
+    expect_report_lacks good "$HOME/work"
+}
