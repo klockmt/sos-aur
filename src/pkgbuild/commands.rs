@@ -85,7 +85,8 @@ impl Walker<'_> {
         }
         let empty = match self.vars.get(name).map(Value::elements) {
             None => None,
-            Some(Ok(elements)) if colon && elements.first().is_none_or(String::is_empty) => {
+            // With no element, as in `x=()`, both forms assign.
+            Some(Ok(elements)) if elements.first().is_none_or(|one| colon && one.is_empty()) => {
                 Some(elements.to_vec())
             }
             Some(_) => return Ok(()),

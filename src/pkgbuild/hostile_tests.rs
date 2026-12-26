@@ -276,3 +276,14 @@ fn an_element_that_is_not_there_takes_no_operator() {
         "_s=''\nsource=(\"${_s/%/r}\" \"${_s/#/q}\")\n",
     ]);
 }
+
+#[test]
+fn a_default_without_colon_fills_an_empty_array() {
+    none_disagree(&[
+        "source=()\n: \"${source=evil}\"\ntrue\n",
+        "_a=()\n: \"${_a=evil}\"\nsource=(\"$_a\")\n",
+        "_a=()\n: ${_a=evil}\n_a+=(b)\nsource=(\"${_a[@]}\")\n",
+        "_a=('')\n: \"${_a=evil}\"\nsource=(\"$_a\" x)\n",
+        "_a=''\n: \"${_a=evil}\"\nsource=(\"$_a\" x)\n",
+    ]);
+}
