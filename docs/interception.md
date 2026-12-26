@@ -20,6 +20,9 @@ reruns every scenario.
   `--security-opt unmask=/proc/*`, or it cannot mount its own /proc, and
   `--security-opt seccomp=unconfined`, or podman refuses `sethostname`. A real
   host has neither restriction.
+- pasta needs `--device /dev/net/tun`. The scenarios that build a second machine
+  for recipes to reach also get `--cap-add NET_ADMIN`: with `--network=none`,
+  that is power over the container's own network only.
 - The containers have no network. The only pacman repository is a local
   `file://` one, without signatures, with `DisableSandbox`.
 - `--skipreview` is always passed. The review step was not tested.

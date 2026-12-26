@@ -6,6 +6,12 @@ set -uo pipefail
 # shellcheck source=tests/container/lib.sh
 source /tests/lib.sh
 
+# podman hands NET_ADMIN to the builder, which bwrap refuses to start with. The
+# LAN is set up through sudo, so nothing here needs to keep it.
+if [[ ${SOSAUR_LAN:-} == 1 && -z ${SOSAUR_DROPPED:-} ]]; then
+    SOSAUR_DROPPED=1 exec setpriv --ambient-caps=-all --inh-caps=-all bash "$0" "$@"
+fi
+
 readonly full_calls='--verifysource -Af -Cc;-ofA -C;--packagelist --ignorearch;-feA --noconfirm --noprepare --holdver -c'
 
 # Positive control: without the gate the markers do appear.

@@ -4,7 +4,14 @@ use super::*;
 use crate::private_dir::PrivateDir;
 use crate::test_fakes::FakeRunner;
 
-/// A clone, a home, the run's scratch and a stand-in bwrap.
+/// Finds the file the sandbox is told to write once up, and writes it.
+const STARTS: &str = r#"while [ $# -gt 1 ]; do
+    [ "$2" = /build/started ] && echo y >"$1"
+    shift
+done"#;
+
+/// A clone, a home, the run's scratch and stand-ins for bwrap, pasta and
+/// setpriv.
 struct Fixture {
     root: PrivateDir,
 }
@@ -15,10 +22,18 @@ impl Fixture {
         for dir in ["pkg", "home", "scratch", "bin"] {
             fs::create_dir(root.path().join(dir)).expect("mkdir");
         }
-        let program = root.path().join("bin/bwrap");
-        fs::write(&program, format!("#!/bin/sh\n{bwrap}\n")).expect("write");
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("chmod");
-        Self { root }
+        let fixture = Self { root };
+        fixture.program("bwrap", bwrap);
+        for name in ["pasta", "setpriv"] {
+            fixture.program(name, "exit 0");
+        }
+        fixture
+    }
+
+    fn program(&self, name: &str, script: &str) {
+        let file = self.path("bin").join(name);
+        fs::write(&file, format!("#!/bin/sh\n{script}\n")).expect("write");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("chmod");
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -26,14 +41,19 @@ impl Fixture {
     }
 
     fn prepare(&self, runner: &FakeRunner, search: &str) -> io::Result<Sandbox> {
+        self.prepare_for("-o", runner, search)
+    }
+
+    fn prepare_for(&self, arg: &str, runner: &FakeRunner, search: &str) -> io::Result<Sandbox> {
         let host = Host {
             search_path: self.path(search).into(),
             variables: vec![("GITHUB_TOKEN".into(), "secret".into())],
             home: self.path("home"),
             uid: 1000,
             gid: 1000,
+            resolv_conf: self.path("resolv.conf"),
         };
-        let args = [OsString::from("-o")];
+        let args = [OsString::from(arg)];
         let request = Request {
             clone: &self.path("pkg"),
             args: &args,
@@ -45,8 +65,14 @@ impl Fixture {
     }
 }
 
+/// Answers for the configuration, then the two listings of own addresses.
 fn settings(buildenv: &str) -> FakeRunner {
-    FakeRunner::answering(0, &format!("\0\0\0\0\0{buildenv}\0"))
+    let configuration = format!("\0\0\0\0\0{buildenv}\0");
+    FakeRunner::replying([
+        FakeRunner::says(&configuration),
+        FakeRunner::says(""),
+        FakeRunner::says(""),
+    ])
 }
 
 fn why(outcome: io::Result<Sandbox>) -> String {
@@ -65,11 +91,53 @@ fn a_missing_bwrap_rejects_and_says_what_to_install() {
 
 #[test]
 fn a_bwrap_that_cannot_start_rejects_with_its_reason() {
-    let fixture = Fixture::new("echo 'bwrap: no namespaces' >&2; exit 1");
-    let why = why(fixture.prepare(&settings("!sign"), "bin"));
-    assert!(why.contains("bwrap: no namespaces"), "{why}");
-    assert!(why.contains("user.max_user_namespaces"), "{why}");
-    assert!(!fixture.path("pkg/.git").exists());
+    let fixture = Fixture::new("echo 'no user namespaces' >&2; exit 1");
+    let sandbox = fixture
+        .prepare_for("--packagelist", &settings("!sign"), "bin")
+        .expect("prepare");
+    let error = sandbox
+        .capture(&["--packagelist".into()])
+        .expect_err("down");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert!(error.to_string().contains("no user namespaces"), "{error}");
+}
+
+#[test]
+fn a_pasta_that_cannot_start_rejects_with_its_reason() {
+    let fixture = Fixture::new("exit 0");
+    // Quiet the first time, so that nothing reaches the test output.
+    let speaks = r#"for last; do :; done
+[ "$last" = /usr/bin/true ] && echo 'no tun device' >&2
+exit 1"#;
+    fixture.program("setpriv", speaks);
+    let sandbox = fixture.prepare(&settings("!sign"), "bin").expect("prepare");
+    let why = sandbox.run(&["-o".into()]).expect_err("down").to_string();
+    assert!(why.contains("no tun device"), "{why}");
+    assert!(why.contains("passt"), "{why}");
+}
+
+#[test]
+fn a_call_that_started_keeps_its_own_failure() {
+    let fixture = Fixture::new(&format!("{STARTS}\nexit 3"));
+    let sandbox = fixture
+        .prepare_for("--packagelist", &settings("!sign"), "bin")
+        .expect("prepare");
+    let (status, _) = sandbox.capture(&["--packagelist".into()]).expect("ran");
+    assert_eq!(status, 3);
+}
+
+#[test]
+fn only_calls_with_network_go_through_pasta() {
+    let fixture = Fixture::new("exit 0");
+    let listing = fixture
+        .prepare_for("--printsrcinfo", &settings("!sign"), "bin")
+        .expect("prepare");
+    let program = PathBuf::from(listing.makepkg(&[]).get_program());
+    assert!(program.ends_with("bwrap"), "{program:?}");
+    assert!(!listing.plan.network);
+    let building = fixture.prepare(&settings("!sign"), "bin").expect("prepare");
+    let program = PathBuf::from(building.makepkg(&[]).get_program());
+    assert!(program.ends_with("setpriv"), "{program:?}");
 }
 
 #[test]
@@ -92,7 +160,7 @@ fn a_clone_that_holds_the_home_is_refused() {
 fn a_prepared_sandbox_carries_no_secret() {
     let fixture = Fixture::new("exit 0");
     let sandbox = fixture.prepare(&settings("!sign"), "bin").expect("prepare");
-    let line = sandbox.command(&["-o".into()]);
+    let line = sandbox.makepkg(&["-o".into()]);
     let words: Vec<_> = line.get_args().map(|arg| arg.to_string_lossy()).collect();
     assert!(!words.iter().any(|word| word.contains("secret")));
     assert_eq!(words.last().expect("args"), "-o");

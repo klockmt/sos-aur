@@ -256,9 +256,13 @@ impl Gate<'_> {
             return;
         }
         let name = printable(package.base);
+        let proxy = self.makepkg.local_proxy().map(|variable| {
+            format!(". {variable} points at this machine, which a build cannot reach")
+        });
         self.terminal.tell(&format!(
             "sos-aur: {name}: makepkg ran isolated, without your files, session or variables; \
-             if the build needs one of them, that is why it failed"
+             if the build needs one of them, that is why it failed{}",
+            proxy.unwrap_or_default()
         ));
     }
 

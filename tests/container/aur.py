@@ -21,6 +21,7 @@ aur.py serve
 import functools
 import http.server
 import json
+import os
 import subprocess
 import sys
 import urllib.parse
@@ -30,6 +31,8 @@ ROOT = Path("/tmp/aur")
 WWW = ROOT / "www"
 CATALOG = ROOT / "catalog.json"
 PORT = 8000
+# Where recipes download from; see lib.sh.
+SOURCES = os.environ.get("SOSAUR_SOURCES", f"http://127.0.0.1:{PORT}")
 
 PKGBUILD = """pkgname={name}
 pkgver={version}
@@ -107,7 +110,7 @@ def append(name, line):
 def add_source(name):
     """Gives a published recipe a source that makepkg has to download."""
     work, bare = ROOT / "work" / name, WWW / f"{name}.git"
-    url = f"http://127.0.0.1:{PORT}/data.bin"
+    url = f"{SOURCES}/data.bin"
     (WWW / "data.bin").write_text("data\n")
     with open(work / "PKGBUILD", "a") as recipe:
         recipe.write(f"source=('{url}')\nsha256sums=('SKIP')\n")
@@ -121,7 +124,7 @@ def add_source(name):
 
 def add_download(name):
     """A source saved under a name with the version, as most -bin recipes do."""
-    url = f"http://127.0.0.1:{PORT}/data.bin"
+    url = f"{SOURCES}/data.bin"
     (WWW / "data.bin").write_text("data\n")
     srcinfo_file = ROOT / "work" / name / ".SRCINFO"
     text = srcinfo_file.read_text()
@@ -300,9 +303,9 @@ class AurHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def serve():
+def serve(address="127.0.0.1"):
     handler = functools.partial(AurHandler, directory=str(WWW))
-    http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
+    http.server.ThreadingHTTPServer((address, PORT), handler).serve_forever()
 
 
 if __name__ == "__main__":
@@ -338,4 +341,4 @@ if __name__ == "__main__":
     elif command == "rename-base":
         rename_base(*args)
     else:
-        serve()
+        serve(*args)

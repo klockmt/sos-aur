@@ -8,6 +8,10 @@ readonly localrepo=/tmp/localrepo
 export GATE_EVENTS=$events
 export PAGER=cat
 
+# Where recipes download from: inside the sandbox, this machine's loopback is
+# not the mock AUR's. Scenarios with a LAN move it there.
+sources=http://127.0.0.1:8000
+export SOSAUR_SOURCES=$sources
 paru_flags=(--aururl http://127.0.0.1:8000/ --skipreview)
 # shellcheck disable=SC2034 # used by scenarios.sh
 gated=(--makepkg "$here/gate.sh")
@@ -80,6 +84,49 @@ setup_pacman() {
     sudo pacman -Sy --noconfirm >/dev/null
 }
 
+# Runs a command on the second machine of the LAN.
+in_lan() { sudo nsenter -t "$lan" -U -n --preserve-credentials "$@"; }
+
+# A second machine for recipes to reach: a network namespace joined to ours by
+# a veth pair, which is also our gateway. It needs NET_ADMIN in the container.
+lan_up() {
+    sudo unshare --user --map-root-user --net sleep 86400 >/dev/null 2>&1 &
+    local ours
+    ours=$(readlink /proc/self/ns/net)
+    for _ in $(seq 100); do
+        lan=$(pgrep -n -f '^sleep 86400') &&
+            [[ $(sudo readlink "/proc/$lan/ns/net") != "$ours" ]] && break
+        sleep 0.1
+    done
+    sudo ip link add veth0 type veth peer name veth1 netns "$lan"
+    sudo ip address add 10.77.0.1/24 dev veth0
+    sudo ip address add fd00:77::1/64 dev veth0 nodad
+    sudo ip link set veth0 up
+    in_lan ip address add 10.77.0.2/24 dev veth1
+    in_lan ip address add fd00:77::2/64 dev veth1 nodad
+    in_lan ip link set veth1 up
+    in_lan ip link set lo up
+    sudo ip route add default via 10.77.0.2
+    sudo ip -6 route add default via fd00:77::2 dev veth0
+    # A link-local address answers only once it is no longer tentative.
+    for _ in $(seq 100); do
+        [[ -z $(ip -6 address show tentative) ]] && break
+        sleep 0.1
+    done
+    sources=http://10.77.0.2:8000
+    export SOSAUR_SOURCES=$sources
+    in_lan python "$here/aur.py" serve 10.77.0.2 >"$markers/lan-server.log" 2>&1 &
+    wait_for_server "$sources"
+}
+
+wait_for_server() {
+    curl -s --retry 200 --retry-connrefused --retry-delay 0 --retry-max-time 60 \
+        -o /dev/null "$1/rpc?v=5&type=info"
+}
+
+# pasta names itself after the build of it that runs.
+pasta_runs() { pgrep -x 'pasta|passt|passt\.avx2' >/dev/null; }
+
 setup() {
     mkdir -p "$markers"
     chmod 777 "$markers"
@@ -88,8 +135,8 @@ setup() {
     publish good 1
     publish bad 1 repodep
     python "$here/aur.py" serve >"$markers/server.log" 2>&1 &
-    curl -s --retry 200 --retry-connrefused --retry-delay 0 --retry-max-time 60 \
-        -o /dev/null 'http://127.0.0.1:8000/rpc?v=5&type=info'
+    wait_for_server http://127.0.0.1:8000
+    if [[ ${SOSAUR_LAN:-} == 1 ]]; then lan_up; fi
 }
 
 # Forget what happened so far, so assertions only see the next transaction.

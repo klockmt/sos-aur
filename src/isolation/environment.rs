@@ -2,6 +2,7 @@
 //! the ones that point at its private files.
 
 use std::ffi::{OsStr, OsString};
+use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
 
 use super::bwrap::{CONFIG, GNUPG, HOME};
@@ -41,6 +42,38 @@ const PROXIES: &[&str] = &[
 /// Where build tools live; anything else in PATH is not in the sandbox.
 const PATH_ROOTS: [&str; 2] = ["/usr", "/opt"];
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
+
+/// The proxy variable that points at this machine's loopback, if one does:
+/// the sandbox's network cannot reach it.
+///
+/// ```
+/// let variables = [("https_proxy".into(), "http://127.0.0.1:3128".into())];
+/// let found = sos_aur::isolation::proxy_on_this_machine(variables.into_iter());
+/// assert_eq!(found, Some("https_proxy"));
+/// ```
+pub fn proxy_on_this_machine(
+    variables: impl Iterator<Item = (OsString, OsString)>,
+) -> Option<&'static str> {
+    let local = |(name, value): (OsString, OsString)| {
+        let known = PROXIES.iter().find(|known| name == **known)?;
+        let proxies = !known.eq_ignore_ascii_case("no_proxy");
+        (proxies && is_loopback(&value.to_string_lossy())).then_some(*known)
+    };
+    variables.filter_map(local).next()
+}
+
+/// Whether `proxy`, with or without scheme, user and port, names loopback.
+fn is_loopback(proxy: &str) -> bool {
+    let rest = proxy.split_once("://").map_or(proxy, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = match host.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    let local = |ip: IpAddr| ip.is_loopback() || ip.is_unspecified();
+    host.eq_ignore_ascii_case("localhost") || host.parse().is_ok_and(local)
+}
 
 pub fn build(inherited: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
     let mut path = OsString::from(DEFAULT_PATH);
@@ -154,6 +187,25 @@ mod tests {
             assert!(names.contains(&name), "{name}");
         }
         assert_eq!(value(&found, "HOME").as_deref(), Some(HOME));
+    }
+
+    #[test]
+    fn a_proxy_on_this_machine_is_recognised() {
+        let found = |name: &str, value: &str| {
+            let pair = (OsString::from(name), OsString::from(value));
+            proxy_on_this_machine([pair].into_iter())
+        };
+        for value in [
+            "http://127.0.0.1:3128",
+            "localhost:8080",
+            "socks5://u:p@[::1]:1080/",
+            "http://0.0.0.0",
+        ] {
+            assert_eq!(found("http_proxy", value), Some("http_proxy"), "{value}");
+        }
+        assert_eq!(found("http_proxy", "http://proxy.example:3128"), None);
+        assert_eq!(found("no_proxy", "localhost"), None);
+        assert_eq!(found("EDITOR", "localhost"), None);
     }
 
     #[test]

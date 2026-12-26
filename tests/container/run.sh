@@ -35,10 +35,20 @@ readonly scenarios=(
     isolation_proc_pipe isolation_background isolation_other_build
     isolation_home isolation_git isolation_recipe_files isolation_linked_archive
     isolation_keystrokes isolation_interrupt isolation_other_claim
+    isolation_network isolation_kill_gate
     build_c_program build_split build_git_version build_aur_dependency
     build_cached build_private_home build_shared_directories build_signed_source
     build_failing_recipe build_rustup_home build_version_stamp
     refuse_without_bwrap refuse_broken_bwrap refuse_signing
+    refuse_without_pasta refuse_broken_pasta build_local_proxy
+)
+
+# Scenarios whose recipes need a second machine to reach: lib.sh builds it, for
+# which the container gets NET_ADMIN over its own network only.
+readonly lan_scenarios=(
+    isolation_network isolation_home build_git_version build_shared_directories
+    real_remembered_answer real_old_download_left real_answer_after_a_download
+    real_archive_remembered_content real_archive_install_script
 )
 
 run() {
@@ -55,8 +65,14 @@ run_scenario() {
     # For bwrap to work as on a real host: a /proc that can be mounted again
     # (podman masks parts of its own) and no seccomp filter (podman's refuses
     # sethostname inside the sandbox).
-    local command=(podman run --rm --network=none --name "$image-$name"
-        --security-opt 'unmask=/proc/*' --security-opt seccomp=unconfined -v "$here:/tests:ro,z" "$image" bash /tests/scenarios.sh "$name")
+    # pasta needs the tun device to make its interface.
+    local options=(--network=none --device /dev/net/tun
+        --security-opt 'unmask=/proc/*' --security-opt seccomp=unconfined)
+    if [[ " ${lan_scenarios[*]} " == *" $name "* ]]; then
+        options+=(--cap-add NET_ADMIN --env SOSAUR_LAN=1)
+    fi
+    local command=(podman run --rm "${options[@]}" --name "$image-$name"
+        -v "$here:/tests:ro,z" "$image" bash /tests/scenarios.sh "$name")
     if [[ ${DRY_RUN:-} == 1 ]]; then
         run "${command[@]}"
         return

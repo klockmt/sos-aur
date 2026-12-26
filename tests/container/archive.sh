@@ -131,7 +131,7 @@ publish_downloading() {
     shift
     publish "$name" 1
     local file files=()
-    for file in "$@"; do files+=("http://127.0.0.1:8000/$file"); done
+    for file in "$@"; do files+=("$sources/$file"); done
     local sums=("${files[@]/*/SKIP}")
     recipe_adds "$name" "source=(${files[*]})"$'\n'"sha256sums=(${sums[*]})"
 }

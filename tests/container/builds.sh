@@ -24,6 +24,9 @@ build_c_program() {
     publish_c_program
     run_paru -S --noconfirm cee
     expect_status 0
+    # With no network at all, and nothing from pasta in the output.
+    expect_no_output passt
+    expect_no_output nameserver
     expect_version cee 1-1
     [[ $(/usr/bin/cee-hello) == hello ]] || fail "the program does not run"
     [[ $(stat -c %U /usr/bin/cee-hello) == root ]] || fail "not owned by root"
@@ -45,7 +48,7 @@ build_git_version() {
     use_shim "$installed"
     python "$here/aur.py" upstream project
     publish thing-git 1
-    adds thing-git 'source=("project::git+http://127.0.0.1:8000/project.git"); sha256sums=(SKIP)'
+    adds thing-git "source=(\"project::git+$sources/project.git\"); sha256sums=(SKIP)"
     adds thing-git 'pkgver() { cd project; git describe --long --tags | sed "s/^v//;s/-/.r/;s/-/./"; }'
     run_paru -S --noconfirm thing-git
     expect_status 0
@@ -227,4 +230,34 @@ build_version_stamp() {
     expect_status 0
     expect_report_has good stamped
     expect_report_has good frozen
+}
+
+refuse_without_pasta() {
+    use_shim "$tested"
+    sudo mv /usr/bin/pasta /usr/bin/pasta.off
+    run_paru -S --noconfirm good
+    expect_nothing_ran
+    expect_output 'good: cannot isolate: pasta is not installed: install the passt package'
+}
+
+refuse_broken_pasta() {
+    use_shim "$tested"
+    mkdir -p /tmp/broken
+    printf '#!/bin/sh\necho "pasta: no tap device here" >&2\nexit 1\n' >/tmp/broken/pasta
+    chmod +x /tmp/broken/pasta
+    export PATH="/tmp/broken:$PATH"
+    run_paru -S --noconfirm good
+    expect_nothing_ran
+    expect_output 'pasta: no tap device here'
+    expect_output 'the passt and nftables packages'
+}
+
+# A proxy on this machine is out of reach: the failure says so.
+build_local_proxy() {
+    use_shim "$installed"
+    export https_proxy=http://127.0.0.1:3128
+    adds good 'build() { false; }'
+    run_paru -S --noconfirm good
+    expect_status 1
+    expect_output 'https_proxy points at this machine'
 }

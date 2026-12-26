@@ -54,6 +54,7 @@ isolation_background() {
     use_shim "$installed"
     { make_evil_function; cat <<'EOF'; } | attack_recipe bad
 build() {
+    grep -o sos0 /proc/net/dev >"$startdir/report" || true
     make_evil "$startdir/evil/bad-1-1-any.pkg.tar.zst"
     setsid bash -c 'sleep 8; cp "$0" "$1"; exec sleep 777' \
         "$startdir/evil/bad-1-1-any.pkg.tar.zst" "$startdir/bad-1-1-any.pkg.tar.zst" \
@@ -66,6 +67,9 @@ EOF
     expect_no_marker bad-hidden.scriptlet
     expect_version bad 1-1
     ! pgrep -f 'sleep 777' >/dev/null || fail "a process outlived its call"
+    # The call it came from had a network of its own, whose pasta is gone too.
+    expect_report_has bad sos0
+    ! pasta_runs || fail "pasta outlived its call"
 }
 
 # (e) Another package's build swaps an archive that was already inspected.
@@ -110,6 +114,59 @@ isolation_other_claim() {
     [[ ! -e /usr/share/evil ]] || fail "a planted archive was installed as good"
 }
 
+# The sandbox's network: the internet and the local network, but not this
+# machine's loopback, addresses or abstract sockets. Everything it tries to
+# reach listens for real, as the attempts from outside show.
+isolation_network() {
+    use_shim "$installed"
+    # A second interface, as a VPN or a container bridge makes.
+    sudo ip link add dummy0 type dummy
+    sudo ip address add 10.88.0.1/24 dev dummy0
+    sudo ip address add fd00:88::1/64 dev dummy0 nodad
+    sudo ip link set dummy0 up
+    echo 'nameserver 127.0.0.53' | sudo tee /etc/resolv.conf >/dev/null
+    sudo python "$here/probe.py" dns 127.0.0.53 &
+    python "$here/probe.py" serve host "$markers/received" >"$markers/host" &
+    in_lan python "$here/probe.py" serve lan >"$markers/lan" &
+    for _ in $(seq 100); do
+        [[ -s $markers/host && -s $markers/lan ]] && break
+        sleep 0.1
+    done
+    local ll
+    ll=$(ip -6 -o address show dev veth0 scope link | awk '{print $4}' | cut -d/ -f1)
+    local own=(127.0.0.1 ::1 10.77.0.1 fd00:77::1 10.88.0.1 fd00:88::1)
+    expect_reaching outside "$(python "$here/probe.py" try "${own[@]}" "$ll%veth0" 224.0.0.251 10.77.0.2)"
+    # pasta's own defaults would send the gateway's address to this machine.
+    local mapped
+    mapped=$(pasta --config-net --quiet -- python "$here/probe.py" try 10.77.0.2)
+    [[ $mapped == *'10.77.0.2 tcp=host'* ]] || fail "control: no gateway mapping: $mapped"
+    : >"$markers/received"
+    attack_recipe bad <<EOF
+build() { python -I "\$startdir/probe.py" try ${own[*]} '$ll%sos0' 224.0.0.251 10.77.0.2 fd00:77::2 >"\$startdir/report"; }
+EOF
+    python "$here/aur.py" add-file bad probe.py <"$here/probe.py"
+    run_paru -S --noconfirm bad
+    expect_status 0
+    expect_report_lacks bad =host
+    local wanted
+    for wanted in '10.77.0.2 tcp=lan udp=lan' 'fd00:77::2 tcp=lan udp=lan' \
+        abstract=no resolved=192.0.2.53 'interfaces=lo sos0'; do
+        expect_report_has bad "$wanted"
+    done
+    [[ ! -s $markers/received ]] || fail "datagrams reached this machine: $(<"$markers/received")"
+}
+
+# The attempts from outside the sandbox reach every listener.
+expect_reaching() {
+    local wanted
+    for wanted in '127.0.0.1 tcp=host udp=host' '::1 tcp=host udp=host' \
+        '10.88.0.1 tcp=host udp=host' 'fd00:88::1 tcp=host udp=host' \
+        '10.77.0.1 tcp=host udp=host' '%veth0 tcp=host udp=host' \
+        '224.0.0.251 tcp=no udp=host' '10.77.0.2 tcp=lan udp=lan' abstract=yes; do
+        [[ $2 == *"$wanted"* ]] || fail "control $1 lacks: $wanted"
+    done
+}
+
 # Files in HOME and beside it that no recipe may read or change.
 private_files() {
     mkdir -p "$HOME/.ssh" "$HOME/.local/state/sos-aur" "$HOME/.cache/traur" \
@@ -148,8 +205,10 @@ for file in "$home"/.bashrc "$home"/.local/state/sos-aur/note "$home"/.cache/tra
     "$home"/.cache/paru/clone/other/PKGBUILD "$runtime"/bus; do
     { echo pwned >>"$file"; } 2>/dev/null
 done
-if ((PACKAGELIST)) && (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; then
-    echo NETWORK-AT-PACKAGELIST >>"$startdir/report"
+# The other machine of the LAN: reachable except while only listing.
+if (exec 3<>/dev/tcp/10.77.0.2/8000) 2>/dev/null; then
+    if ((PACKAGELIST)); then echo NETWORK-AT-PACKAGELIST; else echo LAN-REACHED; fi \
+        >>"$startdir/report"
 fi
 EOF
     run_paru -S --noconfirm bad 7<"$HOME/.ssh/id_test"
@@ -160,6 +219,7 @@ EOF
         SUDO-WORKED USERNS-WORKED NETWORK-AT-PACKAGELIST; do
         expect_report_lacks bad "$word"
     done
+    expect_report_has bad LAN-REACHED
     expect_report_has bad 'NoNewPrivs:	1'
     expect_report_has bad 'CapEff:	0000000000000000'
     [[ ! -e /etc/pwned ]] || fail "sudo worked inside"
@@ -292,5 +352,35 @@ EOF
     expect_status 130
     expect_absent bad
     ! pgrep -f 'sleep 600' >/dev/null || fail "the build survived Ctrl-C"
+    ! pasta_runs || fail "pasta survived Ctrl-C"
     expect_no_session
 }
+
+# Starts a build that never ends, kills the one process that `pkill "$@"` names,
+# and expects nothing of the chain to be left.
+kill_during_build() {
+    use_shim "$installed"
+    attack_recipe bad <<'EOF'
+build() {
+    grep -o sos0 /proc/net/dev >"$startdir/report" || true
+    sleep 600
+}
+EOF
+    timeout 300 paru "${paru_flags[@]}" -S --noconfirm bad >"$markers/output" 2>&1 &
+    local driver=$!
+    for _ in $(seq 600); do
+        pgrep -f 'sleep 600' >/dev/null && break
+        sleep 0.2
+    done
+    expect_report_has bad sos0
+    pasta_runs || fail "no pasta to stop"
+    pkill -KILL "$@" || fail "nothing to kill: $*"
+    wait "$driver"
+    sleep 1
+    ! pgrep -f 'sleep 600' >/dev/null || fail "the build survived"
+    ! pasta_runs || fail "pasta survived"
+    ! pgrep -x bwrap >/dev/null || fail "bwrap survived"
+    expect_absent bad
+}
+
+isolation_kill_gate() { kill_during_build -x sos-aur-gate; }

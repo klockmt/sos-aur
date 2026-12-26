@@ -10,6 +10,8 @@ fn plan() -> Plan {
         writable: vec![Bind::new("/s/home", HOME)],
         environment: vec![("HOME".into(), HOME.into())],
         network: true,
+        uid: 1000,
+        gid: 1001,
     }
 }
 
@@ -23,7 +25,7 @@ fn words(plan: &Plan) -> String {
 fn starts_empty_and_isolates_everything() {
     let line = words(&plan());
     for wanted in [
-        "--unshare-all --unshare-user --disable-userns --share-net",
+        "--unshare-all --unshare-user --disable-userns --uid 1000 --gid 1001 --share-net",
         "--new-session --die-with-parent --as-pid-1 --cap-drop ALL",
         "--ro-bind-try /usr /usr",
         "--ro-bind-try /etc/java-openjdk /etc/java-openjdk",

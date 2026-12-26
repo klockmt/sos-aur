@@ -39,6 +39,7 @@ pub struct FakeMakepkg {
     pub listing: Vec<u8>,
     pub calls: Vec<String>,
     pub package_dir: PathBuf,
+    pub local_proxy: Option<&'static str>,
     /// The listed archive that belongs to another package.
     pub foreign: Option<PathBuf>,
     /// The archives it was asked to publish, call after call.
@@ -65,6 +66,10 @@ impl Makepkg for FakeMakepkg {
 
     fn package_dir(&mut self) -> io::Result<PathBuf> {
         Ok(self.package_dir.clone())
+    }
+
+    fn local_proxy(&self) -> Option<&'static str> {
+        self.local_proxy
     }
 
     fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()> {
@@ -94,6 +99,15 @@ impl FakeRunner {
             replies: RefCell::new(replies.into_iter().collect()),
             ..Self::default()
         }
+    }
+
+    /// A reply of a program that succeeded.
+    pub fn says(stdout: &str) -> Result<Output, String> {
+        Ok(Output {
+            status: 0,
+            stdout: stdout.into(),
+            stderr: Vec::new(),
+        })
     }
 
     /// One reply.

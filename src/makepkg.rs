@@ -6,7 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
-use crate::isolation::{Host, Request, Sandbox, Shared};
+use crate::isolation::{self, Host, Request, Sandbox, Shared};
 use crate::runner::Runner;
 use crate::session::Session;
 
@@ -19,6 +19,9 @@ pub trait Makepkg {
 
     /// The directory the archives of the last call go to.
     fn package_dir(&mut self) -> io::Result<PathBuf>;
+
+    /// A proxy variable that points at this machine, which no build reaches.
+    fn local_proxy(&self) -> Option<&'static str>;
 
     /// Refuses a listed archive that another package made.
     fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()>;
@@ -87,6 +90,10 @@ impl Makepkg for SystemMakepkg<'_> {
 
     fn package_dir(&mut self) -> io::Result<PathBuf> {
         Ok(self.shared()?.package_dir.clone())
+    }
+
+    fn local_proxy(&self) -> Option<&'static str> {
+        isolation::proxy_on_this_machine(std::env::vars_os())
     }
 
     fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()> {

@@ -11,6 +11,8 @@ pub const GNUPG: &str = "/build/gnupg";
 pub const RUSTUP: &str = "/build/rustup";
 pub const KEYS: &str = "/build/keys";
 pub const CCACHE: &str = "/build/ccache";
+/// A file the sandbox writes once it is up.
+pub const STARTED: &str = "/build/started";
 
 /// What a build reads under /etc. The rest, private or not, stays out.
 const ETC: &[&str] = &[
@@ -48,7 +50,6 @@ const ETC: &[&str] = &[
     "profile",
     "profile.d",
     "protocols",
-    "resolv.conf",
     "rpc",
     "services",
     "shells",
@@ -108,13 +109,17 @@ pub struct Plan {
     /// Writable: the private HOME and the per-package shared directories.
     pub writable: Vec<Bind>,
     pub environment: Vec<(OsString, OsString)>,
+    /// Shares the network it is started in: pasta's, or none of its own.
     pub network: bool,
+    /// The caller's, who is root in pasta's namespace.
+    pub uid: u32,
+    pub gid: u32,
 }
 
 /// Everything before the `--` and the command.
 pub fn arguments(plan: &Plan) -> Vec<OsString> {
     let mut line = Line(Vec::new());
-    namespaces(&mut line, plan.network);
+    namespaces(&mut line, plan);
     system(&mut line, &plan.etc);
     files(&mut line, plan);
     environment(&mut line, plan);
@@ -140,9 +145,11 @@ impl Line {
 /// A new session, so there is no controlling terminal to read or type into.
 /// Our own shell as process 1: the kernel kills everything left when it ends,
 /// and waits for that before bwrap returns.
-fn namespaces(line: &mut Line, network: bool) {
+fn namespaces(line: &mut Line, plan: &Plan) {
     line.flags(&["--unshare-all", "--unshare-user", "--disable-userns"]);
-    if network {
+    let (uid, gid) = (plan.uid.to_string(), plan.gid.to_string());
+    line.flags(&["--uid", &uid, "--gid", &gid]);
+    if plan.network {
         line.flags(&["--share-net"]);
     }
     line.flags(&["--new-session", "--die-with-parent", "--as-pid-1"]);

@@ -312,6 +312,19 @@ fn a_listed_file_outside_the_package_directory_rejects() {
 }
 
 #[test]
+fn a_failed_build_names_a_proxy_it_could_not_reach() {
+    let mut run = Run::new(None, None);
+    run.makepkg.status = 4;
+    run.makepkg.local_proxy = Some("https_proxy");
+    assert_eq!(run.call("--verifysource"), 4);
+    let told = run.terminal.told.join("\n");
+    assert!(
+        told.contains("https_proxy points at this machine"),
+        "{told}"
+    );
+}
+
+#[test]
 fn a_listed_archive_of_another_package_rejects_before_it_is_read() {
     let mut run = Run::new(None, None);
     run.built();

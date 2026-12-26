@@ -14,6 +14,12 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the sandbox cannot be set up, the package is rejected, and nothing turns it off.
   Build output goes through a pseudo-terminal or pipe of its own, so what you
   type during a build does not reach it.
+- A build's network is its own, through `pasta`, now required (package
+  `passt`): the internet and the local network are reachable; this machine's
+  loopback services, addresses and abstract sockets are not, and neither is
+  multicast. A nameserver on this machine is still asked, for DNS only. A proxy
+  that points at this machine stops working, and a failed build says so. Calls
+  that only list have no network.
 - Directories that makepkg.conf shares between packages (PKGDEST, SRCDEST,
   LOGDEST and the like) get a `sos-aur/<base>` part per package, and only the
   listed, declared archives of a build move to PKGDEST. A package cannot
