@@ -34,7 +34,10 @@ finished features.
   and `pkgrel` values and checksums are blanked, and .SRCINFO is left out. Any
   other change, in any file, asks again: an accepted file cannot change, and a
   later recipe cannot start running it, without a new question. `allow` is
-  stricter and holds for the exact recipe digest.
+  stricter and holds for the exact recipe digest. Files git does not track are
+  left out of the answer digest too: no AUR push can ship them, and paru leaves
+  old downloads there. A finding inside a file left out holds for the exact
+  digest.
 - Rejection is per package base. The rest of the upgrade continues, and the shim
   lists what was skipped and why at the end, because paru's own message names
   only the failed step.
