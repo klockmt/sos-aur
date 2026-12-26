@@ -13,6 +13,19 @@ use crate::archive::{Entry, Kind};
 
 const MODULES: &str = "usr/lib/security/";
 const BLANKS: [char; 2] = [' ', '\t'];
+/// Modules whose success means someone was checked and whose failure is a
+/// refusal: `pam_unix` checks the password, `pam_deny` refuses all, `pam_rootok`
+/// lets only uid 0 by, `pam_systemd_home` always asks the password and
+/// `pam_fprintd` wants a verified finger. None of them returns "ignore" in
+/// `auth`; most others, as `pam_env` or `pam_faillock preauth`, check nobody.
+const DECIDES: [&str; 5] = [
+    "pam_unix.so",
+    "pam_deny.so",
+    "pam_rootok.so",
+    "pam_systemd_home.so",
+    "pam_fprintd.so",
+];
+const NO_PASSWORD: &str = "may let a login in without a password";
 /// Stacks that many programs, or the ones that give root, go through.
 const SHARED: [&str; 11] = [
     "system-auth",
@@ -112,14 +125,15 @@ impl Logins<'_> {
     /// The first line that opens a login or brings code from elsewhere.
     fn risk<'a>(&self, lines: &'a [Line], known: &[Line]) -> Option<(&'static str, &'a Line)> {
         let firm = decided(lines);
-        lines.iter().find_map(|line| {
+        let by_line = lines.iter().find_map(|line| {
             let what = self.why(line, firm, known.iter().any(|old| line.same(old)))?;
             Some((what, line))
-        })
+        });
+        by_line.or_else(|| Some((NO_PASSWORD, unchecked(lines)?)))
     }
 
     fn why(&self, line: &Line, firm: bool, known: bool) -> Option<&'static str> {
-        if matches!(line.control.as_str(), "include" | "substack") {
+        if line.includes() {
             let elsewhere = line.module.contains('/');
             return elsewhere.then_some("takes login settings from another place");
         }
@@ -140,7 +154,7 @@ impl Logins<'_> {
         if self.brings(&path) && !(known && self.keeps(&path)) {
             return Some("loads a login module that the package ships");
         }
-        opens(line, &path, firm).then_some("may let a login in without a password")
+        opens(line, &path, firm).then_some(NO_PASSWORD)
     }
 
     /// Whether the archive holds `module`, or a link on the way to it.
@@ -215,6 +229,21 @@ impl Line {
         }
     }
 
+    fn includes(&self) -> bool {
+        matches!(self.control.as_str(), "include" | "substack")
+    }
+
+    /// Only the actions of a `[...]` control have digits.
+    fn jumps(&self) -> bool {
+        self.control
+            .contains(|character: char| character.is_ascii_digit())
+    }
+
+    fn decides(&self) -> bool {
+        let name = self.module.rsplit('/').next().unwrap_or_default();
+        DECIDES.contains(&name)
+    }
+
     /// Whether libpam does the same for both, however they are written.
     fn same(&self, other: &Self) -> bool {
         let parts = |line: &Self| (line.kind.clone(), line.control.clone(), line.module.clone());
@@ -277,18 +306,48 @@ fn word(rest: &mut &str) -> String {
     word
 }
 
-/// Whether a line that must succeed is reached whatever the others say, so
-/// that no `optional` line can decide the `auth` stack. Jumps and included
-/// files may skip it.
+fn auth(lines: &[Line]) -> impl Iterator<Item = &Line> {
+    lines.iter().filter(|line| line.kind == "auth")
+}
+
+/// Whether a deciding module, whose refusal is final, is reached whatever the
+/// lines before it say, so that no `optional` line can decide the `auth` stack.
+/// Only a jump that such a module takes on success may precede it.
 fn decided(lines: &[Line]) -> bool {
-    for line in lines.iter().filter(|line| line.kind == "auth") {
+    for line in auth(lines) {
+        let decides = line.decides();
         match line.control.as_str() {
-            "required" | "requisite" if !line.module.ends_with("pam_permit.so") => return true,
+            "required" | "requisite" if decides => return true,
             "required" | "requisite" | "optional" | "sufficient" => (),
-            _ => return false,
+            control => match otherwise(control) {
+                Some("bad" | "die") if decides => return true,
+                Some("ignore") if decides => (),
+                _ => return false,
+            },
         }
     }
     false
+}
+
+/// What a `[...]` control does on every result but success, when it names no
+/// other.
+fn otherwise(control: &str) -> Option<&str> {
+    let mut action = None;
+    for pair in control.split_ascii_whitespace() {
+        match pair.split_once('=')? {
+            ("success" | "new_authtok_reqd", _) => (),
+            ("default", named) => action = Some(named),
+            _ => return None,
+        }
+    }
+    action
+}
+
+/// The first `auth` line of a stack that can succeed with nobody checked: it
+/// has no deciding module, and nothing brings in or skips lines.
+fn unchecked(lines: &[Line]) -> Option<&Line> {
+    let open = |line: &Line| !line.decides() && !line.includes() && !line.jumps();
+    auth(lines).all(open).then(|| auth(lines).next()).flatten()
 }
 
 /// Where libpam loads `module` from, when that is under its own directory.

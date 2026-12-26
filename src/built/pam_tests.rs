@@ -73,6 +73,37 @@ fn a_stock_stack_and_a_permit_outside_auth_stay_a_notice() {
     assert_eq!(judged(&empty, &FakeInstalled::default()), Report::default());
 }
 
+/// pam_env, pam_faildelay or pam_nologin let anyone by.
+#[test]
+fn only_a_module_that_checks_someone_keeps_the_auth_stack_closed() {
+    for text in [
+        "auth required pam_env.so\nauth optional pam_permit.so\n",
+        "auth required pam_faildelay.so\nauth optional pam_permit.so\n",
+        "auth required pam_faillock.so preauth\nauth optional pam_permit.so\n",
+        "auth sufficient pam_unix.so\nauth optional pam_permit.so\n",
+        "auth [success=ok default=ignore] pam_unix.so\nauth optional pam_permit.so\n",
+        "auth [success=1 default=ignore] pam_env.so\nauth required pam_unix.so\nauth optional pam_permit.so\n",
+        // Nobody is checked at all.
+        "auth required pam_env.so\n",
+        "auth required pam_nologin.so\nauth required pam_shells.so\n",
+        "auth required\n",
+    ] {
+        assert!(asked(text).is_some(), "{text:?}");
+    }
+    for text in [
+        "auth required pam_deny.so\nauth optional pam_permit.so\n",
+        "auth requisite pam_rootok.so\nauth optional pam_permit.so\n",
+        "auth required pam_fprintd.so\nauth optional pam_permit.so\n",
+        "auth [success=1 default=bad] pam_unix.so\nauth optional pam_permit.so\n",
+        "auth sufficient pam_rootok.so\n",
+        "auth required pam_env.so\nauth include system-auth\n",
+        "auth [success=ok default=2] pam_gdm.so\nauth required pam_env.so\n",
+        "session required pam_env.so\n",
+    ] {
+        assert_eq!(asked(text), None, "{text:?}");
+    }
+}
+
 #[test]
 fn modules_and_settings_from_unusual_places_are_asked_about() {
     for text in [
@@ -96,7 +127,6 @@ fn modules_and_settings_from_unusual_places_are_asked_about() {
         "auth required /usr/lib64/security/pam_unix.so\n",
         "auth required /usr/lib/security/$ISA/pam_unix.so\n",
         "auth include system-auth\naccount substack system-login\n",
-        "auth required\n",
     ] {
         assert_eq!(asked(text), None, "{text:?}");
     }
