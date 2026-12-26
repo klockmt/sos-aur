@@ -1,3 +1,5 @@
+use std::fs::File;
+
 use super::*;
 use crate::after::fake_system::FakeSystem;
 
@@ -38,4 +40,13 @@ fn without_users_or_a_database_there_is_no_snapshot() {
 #[test]
 fn an_unparsable_record_is_compared_by_its_bytes() {
     assert_ne!(stored(b"one").grants, stored(b"two").grants);
+}
+
+#[test]
+fn a_file_too_large_to_believe_is_not_read() {
+    let system = FakeSystem::new();
+    let passwd = File::create(system.path("etc/passwd")).expect("passwd");
+    passwd.set_len(1 << 40).expect("sparse");
+    let error = system.sources().take().expect_err("too large");
+    assert!(error.contains("more than"), "{error}");
 }

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::Read;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,6 +13,8 @@ use crate::runner::{Call, Runner};
 /// By its own path: the user's `PATH` may hold what is being looked for.
 const GZIP: &str = "/usr/bin/gzip";
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// More than the largest packages list.
+const MAX_LIST: u64 = 256 << 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shipped {
@@ -34,12 +37,16 @@ pub fn read(
     root: &Path,
 ) -> Result<BTreeMap<PathBuf, Shipped>, String> {
     let args = ["-dc".as_ref(), "--".as_ref(), path.as_os_str()];
-    let output = runner.run(&Call::new(GZIP, args, TIMEOUT))?;
+    // Streamed: a large package's list is longer than a command's usual answer.
+    let mut text = Vec::new();
+    let output = runner.stream(&Call::new(GZIP, args, TIMEOUT), &mut |stdout| {
+        stdout.take(MAX_LIST).read_to_end(&mut text).map(drop)
+    })?;
     if output.status != 0 {
         let why = String::from_utf8_lossy(&output.stderr);
         return Err(format!("cannot read {}: {}", path.display(), why.trim()));
     }
-    Ok(parse(&output.stdout, root))
+    Ok(parse(&text, root))
 }
 
 /// A line that cannot be understood is left out, so what it describes does not
