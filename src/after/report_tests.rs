@@ -97,3 +97,24 @@ fn a_snap_pac_snapshot_is_named_without_advising_a_rollback() {
         "{text}"
     );
 }
+
+#[test]
+fn what_could_not_be_checked_is_counted_beyond_what_is_named() {
+    let system = FakeSystem::new();
+    let mut after = system.take();
+    after.unchecked = (0..13).map(|number| format!("/p{number:02}")).collect();
+    let report = Report {
+        surroundings: Surroundings {
+            system: system.root(),
+            home: None,
+            config: None,
+        },
+        findings: &[],
+        snapshots: &[],
+        busy: true,
+        after: &after,
+    };
+    let text = report.text();
+    assert!(text.contains("  Not checked: 3 more like these."), "{text}");
+    assert!(text.contains("pacman is still running"), "{text}");
+}

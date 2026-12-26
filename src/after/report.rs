@@ -69,14 +69,20 @@ impl Report<'_> {
         if self.busy {
             notes.push("pacman is still running: what it does next is not compared.".into());
         }
-        let unchecked = self.after.unchecked.iter();
-        notes.extend(
-            unchecked
-                .take(SHOWN)
-                .map(|what| format!("Not checked: {what}")),
-        );
+        notes.extend(self.unchecked());
         notes.extend(self.sealed());
         notes.iter().map(|note| format!("  {note}")).collect()
+    }
+
+    fn unchecked(&self) -> Vec<String> {
+        let all = &self.after.unchecked;
+        let named = all.iter().take(SHOWN);
+        let mut lines: Vec<String> = named.map(|what| format!("Not checked: {what}")).collect();
+        let more = all.len().saturating_sub(SHOWN);
+        if more > 0 {
+            lines.push(format!("Not checked: {more} more like these."));
+        }
+        lines
     }
 
     /// One line, whatever the system keeps from this user.
@@ -92,7 +98,7 @@ impl Report<'_> {
             .then(|| format!("{} (only whether they changed)", files.join(", ")));
         let dirs = (!dirs.is_empty()).then(|| {
             let dirs = dirs.join(", ");
-            format!("inside {dirs} (only files added or removed)")
+            format!("inside {dirs} (only what is added or removed directly there)")
         });
         let parts: Vec<String> = files.into_iter().chain(dirs).collect();
         (!parts.is_empty()).then(|| format!("Not read without root: {}.", parts.join("; ")))
