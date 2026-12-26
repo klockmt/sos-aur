@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::finding::{Found, Level, content, short};
 use super::links::{Followed, is_link};
+use super::pam;
 use super::place::{self, Route};
 use super::privilege::Privilege;
 use super::rules::{self, Rule};
@@ -33,20 +34,26 @@ pub fn judge<'a>(
     let resolved = seen(entries, followed);
     privileges(entries, privilege, found);
     not_followed(followed, found);
+    let run = places(&resolved, found);
+    pam::judge(&resolved, privilege.installed, found);
+    modules(&resolved, found);
+    dkms(&resolved, found);
+    run
+}
+
+fn places<'a>(resolved: &[(String, &'a Entry)], found: &mut Found) -> Run<'a> {
     let own = units::shipped(resolved.iter().map(|(path, _)| path.as_str()));
     let mut run = Run::default();
-    for (path, entry) in &resolved {
+    for (path, entry) in resolved {
         // Metadata is not installed, and a directory holds nothing to judge.
         if entry.kind == Kind::Directory || entry.path.starts_with('.') {
             continue;
         }
         let runs = member(path, entry, found);
-        if units::judge(&Unit { path, entry }, &own, &resolved, found) || runs {
+        if units::judge(&Unit { path, entry }, &own, resolved, found) || runs {
             take(path, entry, &mut run);
         }
     }
-    modules(&resolved, found);
-    dkms(&resolved, found);
     run
 }
 
@@ -124,17 +131,7 @@ fn exec_lines(entry: &Entry) -> String {
 
 fn read(rule: &Rule, path: &str, entry: &Entry, found: &mut Found) -> bool {
     let Some(text) = entry.text.as_deref() else {
-        // A link to nothing turns a file of this name off.
-        if entry.link != "/dev/null" {
-            let what = "holds settings that cannot be read";
-            found.add(
-                Level::Suspicious,
-                "unread-setting",
-                what,
-                path,
-                &content(entry),
-            );
-        }
+        unread_setting(path, entry, found);
         return false;
     };
     let Some(hit) = rule.judge(&String::from_utf8_lossy(text)) else {
@@ -143,6 +140,16 @@ fn read(rule: &Rule, path: &str, entry: &Entry, found: &mut Found) -> bool {
     let evidence = format!("{}, {}", short(&hit.line), content(entry));
     found.add(hit.level, rule.id, rule.what, path, &evidence);
     rule.runs
+}
+
+pub fn unread_setting(path: &str, entry: &Entry, found: &mut Found) {
+    // A link to nothing turns a file of this name off.
+    if entry.link == "/dev/null" {
+        return;
+    }
+    let what = "holds settings that cannot be read";
+    let evidence = content(entry);
+    found.add(Level::Suspicious, "unread-setting", what, path, &evidence);
 }
 
 /// A file is read itself; a link is followed to what it names.

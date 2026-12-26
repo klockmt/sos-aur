@@ -236,14 +236,6 @@ fn a_polkit_action_is_read_as_the_xml_it_is() {
     assert!(asks(path, &wide));
 }
 
-#[test]
-fn pam_files_are_noted_and_those_that_run_programs_asked_about() {
-    let path = "etc/pam.d/x";
-    assert!(asks(path, "session optional pam_exec.so /x"));
-    let noted = judged(path, "auth include system-auth");
-    assert_eq!(noted.map(|(level, _)| level), Some(Notice));
-}
-
 /// Each case is read this way by the program that reads the file.
 #[test]
 fn a_line_is_read_every_way_its_program_cuts_it() {

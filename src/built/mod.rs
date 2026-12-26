@@ -11,6 +11,7 @@ mod fixture;
 mod installed;
 mod lines;
 mod links;
+mod pam;
 mod pkginfo;
 mod place;
 mod privilege;
@@ -59,7 +60,8 @@ impl BuiltArchives {
     /// let check = sos_aur::built::BuiltArchives::new(runner);
     /// ```
     pub fn new(runner: Rc<dyn Runner>) -> Self {
-        let installed = SystemInstalled::new(runner.clone(), PathBuf::from(DATABASE));
+        let installed =
+            SystemInstalled::new(runner.clone(), PathBuf::from(DATABASE), PathBuf::from("/"));
         Self {
             traur: Traur::new(runner.clone()),
             installed: Box::new(installed),
@@ -148,6 +150,7 @@ fn wanted(path: &str) -> bool {
         || place::route_of(&place).is_some()
         || rules::rule_of(&place).is_some()
         || units::in_systemd(&place)
+        || pam::is_settings(&place)
         || place.ends_with("/dkms.conf")
 }
 

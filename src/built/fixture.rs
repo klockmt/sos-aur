@@ -17,6 +17,9 @@ pub struct FakeInstalled {
     pub script: Option<&'static str>,
     /// What pacman says of any versioned dependency.
     pub met: Option<bool>,
+    /// What is on the system, and what its PAM files say.
+    pub present: &'static [&'static str],
+    pub logins: &'static [&'static str],
 }
 
 impl Installed for FakeInstalled {
@@ -42,6 +45,16 @@ impl Installed for FakeInstalled {
 
     fn satisfies(&self, _dependency: &str) -> Option<bool> {
         self.met
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        self.present
+            .iter()
+            .any(|present| Path::new(present) == path)
+    }
+
+    fn login_files(&self) -> Vec<String> {
+        self.logins.iter().map(ToString::to_string).collect()
     }
 }
 

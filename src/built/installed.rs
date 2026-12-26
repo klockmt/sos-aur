@@ -34,12 +34,17 @@ pub trait Installed {
     /// Whether an installed package, or what one provides, matches
     /// `dependency`, such as `linux<6`. `None` when pacman cannot tell.
     fn satisfies(&self, dependency: &str) -> Option<bool>;
+    /// Whether anything is at `path`, absolute.
+    fn exists(&self, path: &Path) -> bool;
+    /// The text of every PAM file of the system.
+    fn login_files(&self) -> Vec<String>;
 }
 
 /// pacman's database and the filesystem.
 pub struct SystemInstalled {
     runner: Rc<dyn Runner>,
     database: PathBuf,
+    root: PathBuf,
     /// Version and files by package, asked once.
     packages: RefCell<BTreeMap<String, Option<Package>>>,
 }
@@ -51,10 +56,11 @@ struct Package {
 }
 
 impl SystemInstalled {
-    pub fn new(runner: Rc<dyn Runner>, database: PathBuf) -> Self {
+    pub fn new(runner: Rc<dyn Runner>, database: PathBuf, root: PathBuf) -> Self {
         Self {
             runner,
             database,
+            root,
             packages: RefCell::default(),
         }
     }
@@ -136,6 +142,22 @@ impl Installed for SystemInstalled {
             127 => Some(false),
             _ => None,
         }
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        let under = path.strip_prefix("/").unwrap_or(path);
+        fs::symlink_metadata(self.root.join(under)).is_ok()
+    }
+
+    fn login_files(&self) -> Vec<String> {
+        let directories = ["etc/pam.d", "usr/lib/pam.d"].map(|name| self.root.join(name));
+        let listed = directories
+            .iter()
+            .filter_map(|path| fs::read_dir(path).ok());
+        listed
+            .flat_map(|entries| entries.flatten())
+            .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+            .collect()
     }
 }
 

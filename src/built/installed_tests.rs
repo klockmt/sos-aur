@@ -20,7 +20,7 @@ fn installed(
 ) -> (SystemInstalled, Rc<FakeRunner>) {
     let runner = Rc::new(FakeRunner::replying(replies));
     (
-        SystemInstalled::new(runner.clone(), database.into()),
+        SystemInstalled::new(runner.clone(), database.into(), database.into()),
         runner,
     )
 }
@@ -90,4 +90,20 @@ fn pacman_says_whether_a_versioned_dependency_is_met() {
         assert_eq!(installed.satisfies("bash<1"), met);
         assert_eq!(runner.calls()[0].args, ["-T", "--", "bash<1"]);
     }
+}
+
+#[test]
+fn finds_what_is_there_and_reads_both_pam_directories() {
+    let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+    for (path, text) in [("etc/pam.d/a", "one"), ("usr/lib/pam.d/b", "two")] {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(path, text).expect("write");
+    }
+    let (installed, _) = installed(Vec::new(), dir.path());
+    assert!(installed.exists(Path::new("/usr/lib/pam.d/b")));
+    assert!(!installed.exists(Path::new("/usr/lib/pam.d/a")));
+    let mut texts = installed.login_files();
+    texts.sort();
+    assert_eq!(texts, ["one", "two"]);
 }

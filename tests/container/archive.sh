@@ -53,7 +53,11 @@ publish_kinds() {
         "$(text etc/cron.d/k '0 0 * * * root /usr/bin/true')"
         "install -d etc/sudoers.d; echo '# nothing' >etc/sudoers.d/k; chmod 440 etc/sudoers.d/k"
         "$(text $rules/rules.d/k.rules '// nothing')" "$(text $rules/actions/k.policy "$allows")"
+        "$(text etc/pam.d/k-own 'auth optional pam_permit.so')"
+        # systemd keeps its own in usr/lib/pam.d.
+        "$(text etc/pam.d/systemd-user 'account required pam_unix.so')"
         # The near misses.
+        "$(text etc/pam.d/n-stock 'auth required pam_unix.so\nauth optional pam_permit.so')"
         "$(put $units/n.service); $(put usr/bin/n-plain 755)"
         "$(text usr/lib/udev/rules.d/91-n.rules 'MODE=\"0660\"')"
         "$(text $rules/actions/n.policy '<allow_active>auth_admin</allow_active>')"
@@ -86,6 +90,8 @@ expect_each_kind() {
         '[sudoers] kinds: changes who may act as root: etc/sudoers.d/k' \
         '[polkit-rule] kinds: adds a polkit rule: usr/share/polkit-1/rules.d/k.rules' \
         '[polkit-action] kinds: lets an action run without asking' \
+        '[pam] kinds: may let a login in without a password: etc/pam.d/k-own' \
+        '[pam] kinds: overrides the login settings of another package: etc/pam.d/systemd-user' \
         '[claims-system-package] kinds: claims the place of a system package: kinds'; do
         expect_output "$line"
     done
@@ -94,6 +100,7 @@ expect_each_kind() {
     for near in n.service n-plain 91-n.rules n.policy n.conf; do
         expect_no_output "$near"
     done
+    expect_no_output 'without a password: etc/pam.d/n-stock'
 }
 
 real_archive_kinds() {

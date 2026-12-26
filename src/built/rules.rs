@@ -57,7 +57,7 @@ macro_rules! rule {
     };
 }
 
-const RULES: [Rule; 11] = [
+const RULES: [Rule; 10] = [
     rule!(
         "udev-command",
         "runs a command when a device appears",
@@ -129,13 +129,6 @@ const RULES: [Rule; 11] = [
         false,
         |path| path.starts_with("usr/share/polkit-1/actions/"),
         polkit_action
-    ),
-    rule!(
-        "pam",
-        "changes how logins are checked",
-        false,
-        |path| path.starts_with("etc/pam.d/") || path.starts_with("usr/lib/pam.d/"),
-        pam
     ),
 ];
 
@@ -290,11 +283,6 @@ fn granted(element: &str) -> Option<String> {
     });
     let shown = element.split_once("</").map_or(element, |(start, _)| start);
     (!plain).then(|| format!("allow_{}", shown.trim()))
-}
-
-fn pam(text: &str) -> Option<Hit> {
-    let runs = first(text, Suspicious, |line| line.contains("pam_exec"));
-    runs.or_else(|| first(text, Notice, |line| !line.is_empty()))
 }
 
 #[cfg(test)]

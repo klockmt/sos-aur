@@ -81,6 +81,10 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- A PAM file in a built archive is read as libpam reads it and asked about when
+  it can open a login without a password, loads a module from an unusual place
+  or one the package ships, runs a program, or replaces a shared or another
+  package's stack. So is a new module that installed PAM files already name.
 - A link in a built archive is judged as what it leads to wherever something
   is read: a directory that is a symlink, or a hard link in a place that runs,
   hides nothing any more. One that leads out of the package is suspicious.
