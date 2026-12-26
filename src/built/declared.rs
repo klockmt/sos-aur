@@ -175,10 +175,11 @@ fn privileged(group: &str) -> bool {
 }
 
 /// Whether a user with this id field has root's id or a group that amounts to
-/// it. A path takes the ids of that file's owner.
+/// it. A path never does: systemd takes its owner's ids only when they are free
+/// system ids, so neither 0 nor a group that exists.
 fn root_account(id: &str) -> bool {
     let (uid, group) = id.split_once(':').unwrap_or((id, ""));
-    id.starts_with('/') || uid == "0" || group == "0" || privileged(group)
+    uid == "0" || group == "0" || privileged(group)
 }
 
 #[cfg(test)]

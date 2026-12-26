@@ -146,11 +146,17 @@ fn sysusers_fields_are_read_as_systemd_reads_them() {
             "u x -:wheel",
             "u x 914:root",
             "u x -:r\\x6fot",
-            "u x /etc/shadow",
             "m x %g",
             "m x shadow",
         ],
-        &["u x 55 \"a %h \\t\"", "u x - \"x\" /var/lib/x", "g x 0"],
+        // A path never gives id 0 or a group in use: systemd picks a free one.
+        &[
+            "u x 55 \"a %h \\t\"",
+            "u x - \"x\" /var/lib/x",
+            "g x 0",
+            "u x /etc/shadow",
+            "u! libvirt-qemu /var/lib/libvirt \"Libvirt QEMU user\"",
+        ],
     );
 }
 

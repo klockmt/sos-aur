@@ -106,7 +106,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   specifiers, doubled slashes and group names no longer hide a sensitive path
   or a root account, and every place judged in packages counts as sensitive.
   A backslash or an unknown specifier is asked about. `user-tmpfiles.d` is
-  judged too.
+  judged too. A path in an ID field is not a root account: systemd never takes
+  uid 0 from it.
 - A system unit named `display-manager.service`, `plymouth-start.service` or
   `dbus-org.*.service` is suspicious: something installed already wants it, so
   it starts without being enabled.
