@@ -5,7 +5,7 @@
 //! forges, only GitHub computes and publishes a hash per file. Redirects are not
 //! followed, and nothing about the user is sent.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
@@ -66,10 +66,16 @@ pub enum Unavailable {
 
 type Answer = Result<Rc<Release>, Unavailable>;
 
+const LIMIT: &str =
+    "GitHub's limit of requests without an account is used up; it resets within an hour";
+
 pub struct Releases {
     runner: Rc<dyn Runner>,
     api: String,
     seen: RefCell<HashMap<String, Answer>>,
+    /// Set once GitHub refuses for asking too much: asking on only makes it
+    /// last longer.
+    spent: Cell<bool>,
 }
 
 impl Releases {
@@ -78,6 +84,7 @@ impl Releases {
             runner,
             api,
             seen: RefCell::default(),
+            spent: Cell::default(),
         }
     }
 
@@ -86,6 +93,9 @@ impl Releases {
         let path = path(repo, tag).map_err(Unavailable::Unanswered)?;
         if let Some(known) = self.seen.borrow().get(&path) {
             return known.clone();
+        }
+        if self.spent.get() {
+            return Err(Unavailable::Unanswered(LIMIT.into()));
         }
         let answer = self.ask(&format!("{}{path}", self.api));
         self.seen.borrow_mut().insert(path, answer.clone());
@@ -103,6 +113,8 @@ impl Releases {
         // `--write-out` puts the status on a line of its own at the end.
         let text = String::from_utf8_lossy(&output.stdout);
         let (body, code) = text.rsplit_once('\n').unwrap_or(("", &text));
+        let limited = code.trim() == "429" || (code.trim() == "403" && body.contains("rate limit"));
+        self.spent.set(self.spent.get() || limited);
         answer(code.trim(), body)
     }
 }
@@ -111,9 +123,7 @@ fn answer(code: &str, body: &str) -> Answer {
     let why = match code {
         "200" => return parse(body).map(Rc::new).map_err(Unavailable::Unanswered),
         "404" => return Err(Unavailable::Missing),
-        "403" | "429" => {
-            "GitHub's limit of requests without an account is used up; it resets within an hour"
-        }
+        "403" | "429" => LIMIT,
         "301" | "302" | "307" => "GitHub says the repository was renamed or moved",
         other => {
             let why = format!("GitHub answered HTTP {other}");

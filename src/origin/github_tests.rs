@@ -87,3 +87,15 @@ fn every_failure_says_why_there_is_nothing_to_compare() {
         }
     }
 }
+
+#[test]
+fn a_used_up_limit_is_not_asked_about_again() {
+    let body = r#"{"message":"API rate limit exceeded"}"#;
+    for (code, body, calls) in [(403, body, 1), (429, "", 1), (403, "{}", 2), (500, "", 2)] {
+        let runner = answering(code, body);
+        let releases = releases(&runner);
+        assert!(releases.release("o/r", "v1").is_err());
+        assert!(releases.release("o/r", "v2").is_err());
+        assert_eq!(runner.calls().len(), calls, "{code} {body}");
+    }
+}

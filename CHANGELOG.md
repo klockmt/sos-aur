@@ -4,6 +4,10 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- After GitHub refuses for too many requests, it is not asked again in that run.
+
 ### Added
 
 - A report after the install. When AUR packages were installed or upgraded,
