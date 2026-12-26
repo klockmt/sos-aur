@@ -268,3 +268,16 @@ fn a_line_is_read_every_way_its_program_cuts_it() {
         assert!(asks(path, text), "{path}: {text:?}");
     }
 }
+
+#[test]
+fn an_included_library_list_is_judged_by_where_it_is() {
+    both(
+        "etc/ld.so.conf.d/x.conf",
+        &[
+            "include /tmp/x/*.conf",
+            "include\t/etc/ld.so.conf.d/*.conf /var/x.conf",
+            "include x.conf",
+        ],
+        &["include /etc/ld.so.conf.d/*.conf", "/usr/lib/x # not /tmp"],
+    );
+}

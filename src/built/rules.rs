@@ -224,11 +224,22 @@ fn sysctl(text: &str) -> Option<Hit> {
 /// Libraries from a directory anyone can write to are worth a question.
 fn library_path(text: &str) -> Option<Hit> {
     let odd = first(text, Suspicious, |line| {
-        let system = ["/usr/", "/opt/", "include "];
-        let writable = line.contains("..");
-        !line.is_empty() && (writable || !system.iter().any(|start| line.starts_with(start)))
+        // ldconfig ends a line at `#` and reads what `include` names.
+        let line = line.split('#').next().unwrap_or_default().trim();
+        let included = line.strip_prefix("include");
+        match included.filter(|rest| rest.starts_with(char::is_whitespace)) {
+            Some(files) => files
+                .split_whitespace()
+                .any(|file| !file.starts_with("/etc/ld.so.conf.d/") || file.contains("..")),
+            None => !line.is_empty() && !system_directory(line),
+        }
     });
     odd.or_else(|| first(text, Notice, |line| !line.is_empty()))
+}
+
+fn system_directory(path: &str) -> bool {
+    let system = ["/usr/", "/opt/"];
+    !path.contains("..") && system.iter().any(|start| path.starts_with(start))
 }
 
 fn preload_variable(text: &str) -> Option<Hit> {
