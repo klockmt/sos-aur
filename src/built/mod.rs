@@ -1,6 +1,7 @@
 //! Checks of the built package archives, before paru installs them. Every
 //! archive is read; a finding in any of them concerns the whole package base.
 
+mod audit;
 mod commands;
 mod declared;
 mod exec;
@@ -28,7 +29,7 @@ use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
 
-use crate::archive::{self, Contents, Entry, Failure};
+use crate::archive::{self, Contents, Entry, Failure, Wanted};
 use crate::checks::{ArchiveCheck, Built, CheckError};
 use crate::listing;
 use crate::runner::Runner;
@@ -46,6 +47,9 @@ use script::{Scripts, When};
 const DATABASE: &str = "/var/lib/pacman";
 /// How many faults of a malformed archive are spelled out.
 const FAULTS: usize = 3;
+
+/// Reads the members again, keeping the text of those `wanted`.
+pub type Reread<'a> = dyn Fn(&Wanted<'_>) -> Contents + 'a;
 
 pub struct BuiltArchives {
     runner: Rc<dyn Runner>,
@@ -81,15 +85,23 @@ impl BuiltArchives {
             names: built.declared,
         };
         pkginfo::judge(&info, &declared, self.installed.as_ref(), &mut found);
-        self.contents(path, &contents, built.vetted, &mut found);
+        let runner = self.runner.as_ref();
+        let again = |wanted: &Wanted<'_>| archive::read(path, runner, wanted);
+        self.contents(&contents, &again, built.vetted, &mut found);
         found.report()
     }
 
-    fn contents(&self, path: &Path, contents: &Contents, vetted: &Vetted, found: &mut Found) {
+    fn contents(
+        &self,
+        contents: &Contents,
+        again: &Reread<'_>,
+        vetted: &Vetted,
+        found: &mut Found,
+    ) {
         let installed = self.installed.as_ref();
         let privilege = Privilege { installed };
-        let again = self.behind_links(path, contents, found);
-        let entries = again.as_ref().unwrap_or(&contents.entries);
+        let more = behind_links(contents, again, found);
+        let entries = more.as_ref().unwrap_or(&contents.entries);
         let links = Links::new(entries);
         let followed = links.follow();
         let run = files::judge(entries, &followed, &privilege, found);
@@ -104,29 +116,53 @@ impl BuiltArchives {
             scripts.file(entry, when, found);
         }
         let referenced = Referenced::of(installs, &run.scripts, run.referenced).through(&links);
-        let runner = self.runner.as_ref();
-        referenced::scan(&referenced, path, contents, runner, &mut scripts, found);
+        referenced::scan(&referenced, contents, again, &mut scripts, found);
     }
 
-    /// The members read once more when a link stands for one whose text was not
-    /// kept the first time.
-    fn behind_links(
-        &self,
-        path: &Path,
-        contents: &Contents,
-        found: &mut Found,
-    ) -> Option<Vec<Entry>> {
-        let sources = Links::new(&contents.entries).follow().sources;
-        if sources.iter().all(|source| wanted(source)) {
-            return None;
+    /// The same checks on an installed package, whose members `read` gives.
+    ///
+    /// ```no_run
+    /// use std::rc::Rc;
+    /// use sos_aur::archive::Contents;
+    /// use sos_aur::built::BuiltArchives;
+    /// let runner = Rc::new(sos_aur::runner::SystemRunner::from_env());
+    /// let report = BuiltArchives::audit(runner, "/var/lib/pacman".into(), "/".into())
+    ///     .installed("name", &|_| Contents::default());
+    /// ```
+    pub fn installed(&self, package: &str, read: &Reread<'_>) -> Report {
+        let contents = read(&wanted);
+        let mut found = Found::new(&archive::shown(package.as_bytes()));
+        if let Some(Failure::Unchecked(why) | Failure::Malformed(why)) = &contents.failure {
+            found.push(unread(&found.package, why));
         }
-        let both = |member: &str| wanted(member) || sources.contains(&place::resolved(member));
-        let again = archive::read(path, self.runner.as_ref(), &both);
-        if again.failure.is_some() && contents.failure.is_none() {
-            found.push(unread(&found.package, "it could not be read a second time"));
-        }
-        Some(again.entries)
+        self.contents(&contents, read, &Vetted::default(), &mut found);
+        found.report()
     }
+
+    /// For judging what is installed, against nothing to compare with.
+    pub fn audit(runner: Rc<dyn Runner>, database: PathBuf, root: PathBuf) -> Self {
+        let installed = SystemInstalled::new(runner.clone(), database, root);
+        Self {
+            traur: Traur::new(runner.clone()),
+            installed: Box::new(audit::Audit(installed)),
+            runner,
+        }
+    }
+}
+
+/// The members read once more when a link stands for one whose text was not
+/// kept the first time.
+fn behind_links(contents: &Contents, again: &Reread<'_>, found: &mut Found) -> Option<Vec<Entry>> {
+    let sources = Links::new(&contents.entries).follow().sources;
+    if sources.iter().all(|source| wanted(source)) {
+        return None;
+    }
+    let both = |member: &str| wanted(member) || sources.contains(&place::resolved(member));
+    let more = again(&both);
+    if more.failure.is_some() && contents.failure.is_none() {
+        found.push(unread(&found.package, "it could not be read a second time"));
+    }
+    Some(more.entries)
 }
 
 impl ArchiveCheck for BuiltArchives {

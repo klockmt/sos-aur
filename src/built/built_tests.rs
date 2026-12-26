@@ -152,3 +152,24 @@ fn keeps_the_text_of_the_files_that_are_judged_by_it() {
         assert!(!wanted(path), "{path}");
     }
 }
+
+#[test]
+fn an_installed_package_is_judged_from_the_members_given() {
+    let runner: Rc<dyn Runner> = Rc::new(FakeRunner::default());
+    let checks = BuiltArchives {
+        traur: Traur::new(runner.clone()),
+        installed: Box::new(FakeInstalled::default()),
+        runner,
+    };
+    let preload = crate::built::fixture::file("etc/ld.so.preload", "/usr/lib/x.so\n");
+    let report = checks.installed("pkg", &|_| Contents {
+        entries: vec![preload.clone()],
+        failure: None,
+    });
+    assert_eq!(report.verdict(), Verdict::Dangerous, "{report:?}");
+    let lost = checks.installed("pkg", &|_| Contents {
+        entries: Vec::new(),
+        failure: Some(Failure::Unchecked("gone".into())),
+    });
+    assert_eq!(lost.findings[0].id, "archive-unread");
+}

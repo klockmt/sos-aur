@@ -2,15 +2,14 @@
 //! payload moved out of `.INSTALL` into such a file is read all the same.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
+use super::Reread;
 use super::commands;
 use super::finding::Found;
 use super::links::Links;
 use super::place;
 use super::script::{Scripts, When};
-use crate::archive::{self, Contents, Entry, Kind};
-use crate::runner::Runner;
+use crate::archive::{Contents, Entry, Kind};
 
 /// The paths in the package that the install scripts and hooks name, as `find`
 /// sees them in the text of each.
@@ -88,12 +87,12 @@ fn targets<'a>(entries: &'a [Entry], named: &BTreeSet<String>) -> Vec<&'a Entry>
     entries.iter().filter(stored).collect()
 }
 
-/// Reads the archive once more when a named script was not kept the first time.
+/// Reads the members once more when a named script was not kept the first
+/// time.
 pub fn scan(
     referenced: &Referenced,
-    path: &Path,
     contents: &Contents,
-    runner: &dyn Runner,
+    again: &Reread<'_>,
     scripts: &mut Scripts<'_>,
     found: &mut Found,
 ) {
@@ -101,8 +100,8 @@ pub fn scan(
     let kept = targets(&contents.entries, &named);
     let missing = kept.iter().any(|entry| entry.text.is_none());
     let wanted = |path: &str| named.contains(&place::resolved(path));
-    let again = missing.then(|| archive::read(path, runner, &wanted));
-    let read = again
+    let more = missing.then(|| again(&wanted));
+    let read = more
         .as_ref()
         .map_or(kept, |read| targets(&read.entries, &named));
     for entry in read.into_iter().filter(|entry| referenced.runs(entry)) {

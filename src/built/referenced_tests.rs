@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::archive::fixture::{Member, tar};
+use crate::archive::{self, Wanted};
 use crate::built::fixture::{FakeInstalled, file, link};
 use crate::built::links::Links;
 use crate::private_dir::PrivateDir;
@@ -67,14 +68,8 @@ fn scanned_sourcing(
         sourced: BTreeSet::from_iter(sourced.iter().map(|path| path.to_string())),
     };
     let mut found = Found::new("pkg");
-    scan(
-        &referenced,
-        &path,
-        &contents,
-        runner.as_ref(),
-        &mut scripts,
-        &mut found,
-    );
+    let again = |wanted: &Wanted<'_>| archive::read(&path, runner.as_ref(), wanted);
+    scan(&referenced, &contents, &again, &mut scripts, &mut found);
     runner.calls().iter().map(|call| call.program).collect()
 }
 
