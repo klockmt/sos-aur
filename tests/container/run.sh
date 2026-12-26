@@ -7,7 +7,10 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly here
 readonly image=sos-aur-test
+# The slowest first, so that the others run beside them.
 readonly scenarios=(
+    real_archive_kinds real_archive_dangerous
+    real_archive_hostile real_archive_remembered_content
     control_no_gate early_bad_last early_bad_first upgrade reject_after_build
     cached_build_hook_only cached_packagelist_check fresh_archive_check
     dependent_fresh dependent_upgrade_unversioned dependent_upgrade_versioned
@@ -29,8 +32,6 @@ readonly scenarios=(
     real_media_polyglot real_srcinfo_payload
     real_severity_by_kind real_undecodable_script
     real_answer_across_updates real_answer_after_a_download
-    real_archive_kinds real_archive_remembered_content real_archive_dangerous
-    real_archive_hostile
 )
 
 run() {
