@@ -74,10 +74,23 @@ paru's `Chroot` mode does not use `--makepkg`: refuse to continue and say why.
 ## Build isolation
 
 Every makepkg call runs inside `bwrap`, because each of them runs recipe code.
-Recipe code must not see the home directory, the session bus or other processes,
-and nothing it starts may outlive the call. Without this the archive checks can
-be bypassed (see Known limits). If isolation cannot be set up, the package is
-rejected; there is no silent fallback to an unisolated build.
+Otherwise that code could read the user's files and get past the archive checks.
+
+- An allowlist: the sandbox starts empty and gets only what a build needs. If it
+  cannot be set up, the package is rejected. There is no fallback and no setting
+  that turns it off.
+- Recipe code does not see the home directory, the session, other processes, the
+  clone's own `.git` or the user's variables, and nothing it starts outlives the
+  call. It cannot change `.SRCINFO`.
+- Its network is its own, through `pasta`: the internet and the local network are
+  reachable, the services and sockets of this machine are not.
+- Directories shared between packages (`PKGDEST`, `SRCDEST` and the like, ccache)
+  get one part per package, so a recipe cannot poison another. Only listed and
+  declared archives move to the real `PKGDEST`.
+- Signing is refused: it would hand the recipe the private key.
+- The archive checks may rely on this: no process of an earlier call is alive, and
+  an archive is a plain file written by its own package. They may not rely on
+  other files of the clone being unchanged.
 
 ## Checks
 
@@ -148,13 +161,12 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 
 - Malicious code inside the upstream program, or an official binary already
   compromised, is not detected.
-- Until build isolation lands, an attack the analysis does not recognize runs
-  during the build with the user's file access.
-- Without build isolation, a recipe that attacks the gate itself can get past
-  the archive checks: its code can write into paru's pipe through `/proc`
-  (demonstrated), or leave a process behind that replaces an archive after the
-  inspection. The checks before the build are not affected, because no recipe
-  code has run yet.
+- Malicious build code can still use the internet and the local network, read the
+  installed-package list, `makepkg.conf` and the installed toolchains, use up CPU,
+  memory and disk, and print misleading text. System calls are not filtered.
+- Builds that need the user's own files, `git+ssh` sources, a display, `/dev/kvm`,
+  nested sandboxes or package signing fail. Downloads of cargo, Go and npm are
+  not kept between runs.
 - Code hidden in encoded or compressed data that the recipe unpacks is found only
   if traur recognizes the unpacking.
 - traur treats a failed download of its malicious-package list as "not listed".
