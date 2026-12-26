@@ -35,6 +35,7 @@ impl Fixtures {
 
     fn package(mut self, name: &str, mut members: Vec<Member>) -> Self {
         let info = format!("pkgname = {name}\n");
+        add_directories(&mut members);
         members.insert(0, Member::file(".PKGINFO", info.as_bytes()));
         let names: String = members
             .iter()
@@ -62,6 +63,25 @@ impl Fixtures {
         };
         checks.check(&built).expect("report")
     }
+}
+
+/// The directories makepkg stores above each member.
+fn add_directories(members: &mut Vec<Member>) {
+    let names: Vec<String> = members
+        .iter()
+        .map(|member| String::from_utf8_lossy(&member.name).into_owned())
+        .collect();
+    let above = |name: &String| {
+        let ends = name.trim_end_matches('/').match_indices('/');
+        ends.map(|(at, _)| name[..=at].to_string())
+            .collect::<Vec<_>>()
+    };
+    let missing: std::collections::BTreeSet<String> = names
+        .iter()
+        .flat_map(above)
+        .filter(|directory| !names.contains(directory))
+        .collect();
+    members.splice(0..0, missing.iter().map(|name| Member::dir(name)));
 }
 
 fn setuid(name: &str) -> Member {

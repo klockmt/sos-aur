@@ -12,9 +12,9 @@ const METADATA: [&str; 5] = [".PKGINFO", ".BUILDINFO", ".MTREE", ".INSTALL", ".C
 pub fn faults(entries: &[Entry]) -> Vec<String> {
     let mut kinds: BTreeMap<&str, Kind> = BTreeMap::new();
     let mut faults = member_faults(entries, &mut kinds);
-    let misplaced = entries
-        .iter()
-        .filter_map(|entry| parent_fault(entry, &kinds));
+    // A name that is wrong in itself is reported once, above.
+    let sound = entries.iter().filter(|entry| name_fault(entry).is_none());
+    let misplaced = sound.filter_map(|entry| parent_fault(entry, &kinds));
     faults.extend(misplaced);
     if !kinds.contains_key(".PKGINFO") {
         faults.push("there is no .PKGINFO".into());
@@ -73,20 +73,21 @@ fn link_fault(entry: &Entry, files: &BTreeSet<&[u8]>) -> Option<&'static str> {
     (!files.contains(target)).then_some("a hard link to a file that is not in the archive")
 }
 
-/// Anything stored under a link or a file would be written somewhere else.
+/// Anything stored under a link or a file would be written somewhere else. And
+/// makepkg stores every directory above a member: without one, pacman makes a
+/// directory in place of whatever the system has there, a link included.
 fn parent_fault(entry: &Entry, kinds: &BTreeMap<&str, Kind>) -> Option<String> {
     let mut path = entry.path.as_str();
     while let Some((parent, _)) = path.rsplit_once('/') {
-        if kinds
-            .get(parent)
-            .is_some_and(|kind| *kind != Kind::Directory)
-        {
-            return Some(format!(
-                "stored under {parent}, which is no directory: {}",
-                entry.path
-            ));
-        }
-        path = parent;
+        let what = match kinds.get(parent) {
+            Some(Kind::Directory) => {
+                path = parent;
+                continue;
+            }
+            Some(_) => format!("stored under {parent}, which is no directory"),
+            None => format!("no directory entry for {parent}"),
+        };
+        return Some(format!("{what}: {}", entry.path));
     }
     None
 }

@@ -77,6 +77,8 @@ def archive(case, name):
     if case == "symlink":
         return extra(member(f"{root}/dir", type=tarfile.SYMTYPE, linkname="/var/tmp"),
                      member(f"{root}/dir/{name}-through", b"x"))
+    if case == "orphan":
+        return extra(member(f"{root}/sub/file", b"x"))
     if case == "claim":
         listed = "#mtree\n./.PKGINFO type=file\n./usr type=dir\n./usr/share type=dir\n"
         listed += f"./{root} type=dir\n./{root}/file type=file\n"

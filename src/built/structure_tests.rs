@@ -6,6 +6,10 @@ fn faults_of(mut entries: Vec<Entry>) -> Vec<String> {
     faults(&entries)
 }
 
+fn usr() -> Entry {
+    entry("usr", Kind::Directory)
+}
+
 fn one(entries: Vec<Entry>, expected: &str) {
     let found = faults_of(entries);
     assert!(
@@ -52,23 +56,30 @@ fn names_that_could_land_elsewhere() {
 
 #[test]
 fn a_name_stored_twice_and_anything_under_a_link_or_file() {
-    one(vec![file("usr/a", "1"), file("usr/a", "2")], "stored twice");
+    let twice = vec![usr(), file("usr/a", "1"), file("usr/a", "2")];
+    one(twice, "stored twice");
     let under_link = vec![
+        usr(),
         link("usr/x", Kind::Symlink, "/etc"),
         file("usr/x/passwd", ""),
     ];
     one(under_link, "stored under usr/x");
-    let link_after = vec![file("usr/y/z/a", ""), file("usr/y", "")];
+    let link_after = vec![usr(), file("usr/y/z", ""), file("usr/y", "")];
     one(link_after, "stored under usr/y");
 }
 
 #[test]
 fn a_hard_link_to_a_file_outside_or_later() {
-    let outside = vec![link("usr/s", Kind::Hardlink, "/etc/shadow")];
+    let outside = vec![usr(), link("usr/s", Kind::Hardlink, "/etc/shadow")];
     one(outside, "hard link");
-    let later = vec![link("usr/b", Kind::Hardlink, "usr/a"), file("usr/a", "")];
+    let later = vec![
+        usr(),
+        link("usr/b", Kind::Hardlink, "usr/a"),
+        file("usr/a", ""),
+    ];
     one(later, "hard link");
     let to_link = vec![
+        usr(),
         link("usr/l", Kind::Symlink, "x"),
         link("usr/h", Kind::Hardlink, "usr/l"),
     ];
@@ -77,12 +88,23 @@ fn a_hard_link_to_a_file_outside_or_later() {
 
 #[test]
 fn an_archive_without_metadata() {
-    assert_eq!(faults(&[file("usr/a", "")]), ["there is no .PKGINFO"]);
+    let found = faults(&[usr(), file("usr/a", "")]);
+    assert_eq!(found, ["there is no .PKGINFO"]);
 }
 
 #[test]
 fn a_control_character_in_a_name_is_a_fault() {
     // pacman's database holds one name per line: this one would claim usr/b.
-    one(vec![file("usr/a\nusr/b", "x")], "a control character");
-    one(vec![file("usr/a\r", "x")], "a control character");
+    one(
+        vec![usr(), file("usr/a\nusr/b", "x")],
+        "a control character",
+    );
+    one(vec![usr(), file("usr/a\r", "x")], "a control character");
+}
+
+#[test]
+fn a_member_without_its_directories_would_replace_a_link_with_one() {
+    let entries = vec![entry("usr", Kind::Directory), file("usr/share/x", "x")];
+    one(entries, "no directory entry for usr/share: usr/share/x");
+    one(vec![file("lib64/x", "x")], "no directory entry for lib64");
 }

@@ -82,6 +82,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Units in `/usr/share/systemd/user`, `system.control`, `system.attached` and
   through `/etc/xdg/systemd/user`, and D-Bus system services in `/etc` or
   `/usr/lib`, are judged like those in the usual directories.
+- An archive with a file and no entry for its directory is dangerous: pacman
+  makes a directory there even over a symlink, `/lib64` included, and makepkg
+  never writes one.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.
