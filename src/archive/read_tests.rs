@@ -111,3 +111,28 @@ fn names_are_printable_and_never_alike() {
     assert_eq!(shown(b"a\nb\\c\xff\x1b"), "a\\u{a}b\\\\c\\xff\\u{1b}");
     assert_ne!(shown(b"a\xff"), shown(b"a\\xff"));
 }
+
+/// pacman records the files `.MTREE` lists, so bsdtar is asked for those too.
+fn with_mtree(listed: &str) -> Contents {
+    let members = [Member::file(".MTREE", b"packed"), Member::file("x", b"")];
+    let file = archive("a-1-1-any.pkg.tar", &tar(&members));
+    let replies = [
+        reply(0, &tar(&members), ""),
+        reply(0, b".MTREE\nx\n", ""),
+        reply(0, listed.as_bytes(), ""),
+    ];
+    let runner = FakeRunner::replying(replies);
+    read(&file.path, &runner, &|_| false)
+}
+
+#[test]
+fn the_files_the_mtree_lists_must_be_those_the_archive_holds() {
+    assert_eq!(with_mtree("./.PKGINFO\n./x\n").failure, None);
+    for listed in ["./x\n./usr/bin/later\n", "./.PKGINFO\n", "/x\n"] {
+        let failure = with_mtree(listed).failure;
+        assert!(
+            matches!(&failure, Some(Failure::Malformed(why)) if why.contains(".MTREE")),
+            "{listed:?}: {failure:?}"
+        );
+    }
+}

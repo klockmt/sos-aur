@@ -7,6 +7,7 @@
 pub(crate) mod fixture;
 mod format;
 mod header;
+mod mtree;
 mod names;
 mod pax;
 mod tar;
@@ -91,6 +92,7 @@ pub fn read(path: &Path, runner: &dyn Runner, wanted: &Wanted<'_>) -> Contents {
     let mut entries = Vec::new();
     let failure = unpack(path, runner, wanted, &mut entries)
         .and_then(|()| names::compare(path, runner, &entries))
+        .and_then(|()| mtree::compare(runner, &entries))
         .err();
     Contents { entries, failure }
 }
@@ -182,7 +184,9 @@ fn entry(
     let path = shown(member.name.strip_suffix(b"/").unwrap_or(&member.name));
     let mut entry = described(member, path);
     if entry.kind == Kind::File {
-        let keep = entry.size <= MAX_TEXT && wanted(&entry.path);
+        // `.MTREE` is what pacman lists; see `mtree`.
+        let asked = entry.path == ".MTREE" || wanted(&entry.path);
+        let keep = entry.size <= MAX_TEXT && asked;
         hold(texts, if keep { entry.size } else { 0 })?;
         let mut kept = Kept::default();
         entry.hash = hashed(content, keep, &mut kept)?;

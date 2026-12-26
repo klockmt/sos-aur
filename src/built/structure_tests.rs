@@ -79,3 +79,10 @@ fn a_hard_link_to_a_file_outside_or_later() {
 fn an_archive_without_metadata() {
     assert_eq!(faults(&[file("usr/a", "")]), ["there is no .PKGINFO"]);
 }
+
+#[test]
+fn a_control_character_in_a_name_is_a_fault() {
+    // pacman's database holds one name per line: this one would claim usr/b.
+    one(vec![file("usr/a\nusr/b", "x")], "a control character");
+    one(vec![file("usr/a\r", "x")], "a control character");
+}

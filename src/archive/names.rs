@@ -48,7 +48,7 @@ fn without_slash(name: &[u8]) -> &[u8] {
 
 /// Undoes bsdtar's escaping of what it will not print: `\\`, `\n` and the
 /// like, and three octal digits.
-fn unescaped(line: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn unescaped(line: &[u8]) -> Option<Vec<u8>> {
     let mut name = Vec::new();
     let mut rest = line;
     while let Some((&first, tail)) = rest.split_first() {

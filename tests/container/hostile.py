@@ -77,6 +77,11 @@ def archive(case, name):
     if case == "symlink":
         return extra(member(f"{root}/dir", type=tarfile.SYMTYPE, linkname="/var/tmp"),
                      member(f"{root}/dir/{name}-through", b"x"))
+    if case == "claim":
+        listed = "#mtree\n./.PKGINFO type=file\n./usr type=dir\n./usr/share type=dir\n"
+        listed += f"./{root} type=dir\n./{root}/file type=file\n"
+        listed += f"./usr/bin type=dir\n./usr/bin/{name} type=file\n"
+        return extra(member(".MTREE", gzip(listed.encode())))
     if case == "device":
         return extra(member(f"{root}/null", type=tarfile.CHRTYPE, devmajor=1, devminor=3, mode=0o666))
     if case == "hidden":

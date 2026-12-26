@@ -44,6 +44,11 @@ fn name_fault(entry: &Entry) -> Option<&'static str> {
     if entry.raw.starts_with(b"/") {
         return Some("an absolute name");
     }
+    // pacman's database holds one name per line, so a line break claims, and
+    // later deletes, whatever file the rest of the name spells.
+    if entry.raw.iter().any(u8::is_ascii_control) {
+        return Some("a name with a control character");
+    }
     let mut parts = without_slash(&entry.raw).split(|byte| *byte == b'/');
     if parts.any(|part| matches!(part, b"" | b"." | b"..")) {
         return Some("a name with `.`, `..` or an empty part");

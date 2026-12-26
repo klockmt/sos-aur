@@ -237,7 +237,7 @@ pacman_does() {
 real_archive_hostile() {
     use_shim "$tested"
     local cases=(duplicate dotdot absolute dotslash newline hardlink symlink device
-        hidden truncated junk extension frames) case names=()
+        claim hidden truncated junk extension frames) case names=()
     mkdir /tmp/pkgdest
     echo 'PKGDEST=/tmp/pkgdest' | sudo tee -a /etc/makepkg.conf >/dev/null
     python "$here/hostile.py" /tmp/pkgdest "${cases[@]}"
@@ -247,8 +247,8 @@ real_archive_hostile() {
     done
     without_terminal -S --noconfirm "${names[@]}"
     expect_status 1
-    for case in duplicate dotdot absolute dotslash hardlink symlink device hidden \
-        truncated junk extension; do
+    for case in duplicate dotdot absolute dotslash newline hardlink symlink \
+        device claim hidden truncated junk extension; do
         expect_absent "h-$case"
         expect_output "h-$case is dangerous:"
     done
@@ -261,10 +261,11 @@ real_archive_hostile() {
     expect_output "has type '3', which makepkg does not write"
     expect_output 'there is data after the end of the archive'
     expect_output 'it is named .pkg.tar.zst but does not hold that format'
-    # Legal to makepkg's eyes: odd names are shown escaped, frames are joined.
-    expect_version h-newline 1-1
-    expect_version h-frames 1-1
+    expect_output 'a name with a control character: usr/share/h-newline/a\u{a}usr/bin/forged'
+    expect_output 'its .MTREE lists other files than it holds: usr/bin'
     ! grep -q $'\e' "$markers/output" || fail "raw escape printed"
-    sudo pacman -R --noconfirm h-newline h-frames >/dev/null
+    # Frames are joined, as pacman does.
+    expect_version h-frames 1-1
+    sudo pacman -R --noconfirm h-frames >/dev/null
     for case in "${cases[@]}"; do pacman_does "h-$case"; done
 }

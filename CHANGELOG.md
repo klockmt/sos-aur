@@ -57,7 +57,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bsdtar -t` must list the same names. Anything else is refused.
 - Every built archive is checked before paru installs it, and a finding names
   the package it is in. One that makepkg could not have written (unsafe or
-  repeated names, devices, data past the end, a false extension) is dangerous;
+  repeated names, devices, data past the end, a false extension) is dangerous,
+  and so are a control character in a name and a `.MTREE` that lists other
+  files than the archive holds: pacman would delete those with the package;
   one that cannot be read is suspicious and not remembered. So are a package
   name the recipe does not declare and a claim on a system package.
 - In built archives, files under `/home` or `/root` and `/etc/ld.so.preload`
