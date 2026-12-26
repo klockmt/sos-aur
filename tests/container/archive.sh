@@ -2,6 +2,171 @@
 # shellcheck disable=SC2154,SC2016 # lib.sh variables; expected lines stay literal
 # The checks of built archives. Helpers come from real.sh and recipe.sh.
 
+# Appends to a published PKGBUILD; the later definition of a function wins.
+recipe_adds() { python "$here/aur.py" append "$1" "$2"; }
+
+# NAME's function in the split package BASE, running the commands in $pkgdir.
+split_runs() {
+    local base=$1 name=$2
+    shift 2
+    recipe_adds "$base" "package_$name() { cd \"\$pkgdir\"; $*; }"
+}
+
+put() { printf 'install -Dm%s /dev/null %s' "${2:-644}" "$1"; }
+# A file at $1 holding the line $2, which has no single quote.
+text() { printf "install -d %s; printf '%%b\\\\n' '%s' >%s" "${1%/*}" "$2" "$1"; }
+points() { printf 'install -d %s; ln -s %s %s' "${1%/*}" "$2" "$1"; }
+
+# A published split package: BASE, then each name with its commands.
+publish_split() {
+    local base=$1
+    shift
+    publish "$base" 1
+    local names=() i
+    for ((i = 1; i < $#; i += 2)); do names+=("${!i}"); done
+    python "$here/aur.py" split "$base" "${names[@]}"
+    while (($#)); do
+        split_runs "$base" "$1" "$2"
+        shift 2
+    done
+}
+
+# makepkg takes a second or two per package of a split base every time it reads
+# the recipe, so the kinds share three packages; each line names its own file.
+readonly kinds=(k-bits k-boot k-grant k-plain)
+
+# Every suspicious kind, and one package with only near misses.
+publish_kinds() {
+    local units=usr/lib/systemd/system rules=usr/share/polkit-1
+    local hook='[Trigger]\nOperation = Install\nType = Package\nTarget = nothing\n[Action]\nWhen = PostTransaction\nExec = /usr/bin/true --hook-one'
+    local allows='<policyconfig><action id="k"><defaults><allow_active>yes</allow_active></defaults></action></policyconfig>'
+    publish_split kinds \
+        k-bits "$(put usr/bin/k-suid 4755); $(put usr/bin/k-sgid 2755); $(put usr/bin/k-caps 755); setcap cap_net_raw=ep usr/bin/k-caps" \
+        k-boot "$(put $units/k.service); $(points $units/multi-user.target.wants/k.service ../k.service); $(text usr/lib/systemd/system-preset/90-k.preset 'enable k.service'); $(text usr/share/libalpm/hooks/k.hook "$hook"); $(put usr/lib/modules/6.1.0-arch1/extramodules/k.ko.zst); $(text usr/src/k-1.0/dkms.conf 'PACKAGE_NAME=k'); $(text usr/lib/udev/rules.d/90-k.rules 'ACTION==\"add\", RUN+=\"/usr/bin/true\"'); $(text etc/cron.d/k '0 0 * * * root /usr/bin/true')" \
+        k-grant "provides=(sudo); install -d etc/sudoers.d; echo '# nothing' >etc/sudoers.d/k; chmod 440 etc/sudoers.d/k; $(text $rules/rules.d/k.rules '// nothing'); $(text $rules/actions/k.policy "$allows")" \
+        k-plain "$(put $units/k-plain.service); $(put usr/bin/k-plain 755); $(text usr/lib/udev/rules.d/91-k.rules 'MODE=\"0660\"'); $(text $rules/actions/k2.policy '<allow_active>auth_admin</allow_active>'); $(text usr/lib/tmpfiles.d/k.conf 'd /var/lib/k 0750 root root')"
+}
+
+expect_each_kind() {
+    local line
+    for line in \
+        "[setuid] k-bits: runs with its owner's rights (setuid): usr/bin/k-suid" \
+        "[setgid] k-bits: runs with its group's rights (setgid): usr/bin/k-sgid" \
+        '[capability] k-bits: gets file capabilities: usr/bin/k-caps' \
+        '[enabled-unit] k-boot: enables a service by itself: usr/lib/systemd/system/multi-user.target.wants/k.service' \
+        '[preset] k-boot: enables services by preset: usr/lib/systemd/system-preset/90-k.preset' \
+        '[pacman-hook] k-boot: adds a pacman hook: usr/share/libalpm/hooks/k.hook' \
+        'Exec = /usr/bin/true --hook-one, sha256' \
+        '[kernel-module] k-boot: ships kernel modules: usr/lib/modules/*/extramodules/k.ko.zst' \
+        '[dkms] k-boot: builds a kernel module with DKMS: usr/src/k-*/dkms.conf' \
+        '[udev-command] k-boot: runs a command when a device appears' \
+        '[cron] k-boot: runs on a schedule: etc/cron.d/k' \
+        '[sudoers] k-grant: changes who may act as root: etc/sudoers.d/k' \
+        '[polkit-rule] k-grant: adds a polkit rule: usr/share/polkit-1/rules.d/k.rules' \
+        '[polkit-action] k-grant: lets an action run without asking' \
+        '[claims-system-package] k-grant: claims the place of a system package: k-grant'; do
+        expect_output "$line"
+    done
+    expect_no_output 'k-plain:'
+}
+
+real_archive_kinds() {
+    use_shim "$tested"
+    publish_kinds
+    # A clean member of a base goes out with it.
+    on_terminal 'proceed with kinds? [y/N]=n' -- -S "${kinds[@]}"
+    expect_status 1
+    expect_each_kind
+    expect_absent k-plain
+    expect_absent k-bits
+    # The cached archives are read again, and a yes is kept.
+    on_terminal 'proceed with kinds? [y/N]=y' -- -S "${kinds[@]}"
+    expect_status 0
+    expect_version k-bits 1-1
+    sudo pacman -R --noconfirm "${kinds[@]}" >/dev/null
+    without_terminal -S --noconfirm "${kinds[@]}"
+    expect_status 0
+    # A new version with the same content asks nothing, and what is installed
+    # with its bits already is only mentioned.
+    python "$here/aur.py" bump kinds 2
+    without_terminal -Syu --noconfirm
+    expect_status 0
+    expect_version k-bits 2-2
+    expect_output 'accepted before for this recipe'
+    expect_output 'note: k-bits: keeps a setuid or setgid file'
+    expect_output 'note: k-bits: keeps file capabilities of the installed version'
+}
+
+# The same recipe whose downloads differ: the archive alone shows it.
+publish_downloading() {
+    local name=$1
+    shift
+    publish "$name" 1
+    local file files=()
+    for file in "$@"; do files+=("http://127.0.0.1:8000/$file"); done
+    local sums=("${files[@]/*/SKIP}")
+    recipe_adds "$name" "source=(${files[*]})"$'\n'"sha256sums=(${sums[*]})"
+}
+
+serve_file() { printf '%s\n' "$2" >"/tmp/aur/www/$1"; }
+
+real_archive_remembered_content() {
+    use_shim "$tested"
+    serve_file hook '[Action]
+Exec = /usr/bin/one'
+    publish_downloading good hook
+    recipe_adds good 'package() { install -Dm644 "$srcdir/hook" "$pkgdir/etc/pacman.d/hooks/g.hook"; }'
+    on_terminal 'proceed with good? [y/N]=y' -- -S good
+    expect_version good 1-1
+    rm -r "$HOME/.cache/paru/clone/good"
+    sudo pacman -R --noconfirm good >/dev/null
+    without_terminal -S --noconfirm good
+    expect_status 0
+    expect_output 'accepted before'
+    # Same recipe, same path, another content: asked again.
+    serve_file hook '[Action]
+Exec = /usr/bin/two'
+    rm -r "$HOME/.cache/paru/clone/good"
+    sudo pacman -R --noconfirm good >/dev/null
+    without_terminal -S --noconfirm good
+    expect_status 1
+    expect_absent good
+    expect_output 'Exec = /usr/bin/two'
+}
+
+# Every dangerous path, in one split package with a clean half.
+real_archive_dangerous() {
+    use_shim "$tested"
+    use_mock_conf
+    publish_split bad \
+        d-home "$(put home/builder/.profile)" \
+        d-root "$(put root/.ssh/authorized_keys)" \
+        d-preload "$(text etc/ld.so.preload /usr/lib/none.so)" \
+        d-clean "$(put usr/bin/d-clean 755)"
+    run_paru -S --noconfirm d-clean d-home good
+    expect_status 1
+    expect_version good 1-1
+    expect_absent d-clean
+    expect_absent d-home
+    expect_marker bad-1.sourced
+    expect_output '[home-files] d-home: writes into a home directory: home/builder/.profile'
+    expect_output '[home-files] d-root: writes into a home directory: root/.ssh/authorized_keys'
+    expect_output '[preload] d-preload: loads a library into every program: etc/ld.so.preload'
+    expect_output 'sos-aur allow bad'
+    # The cached archives are refused again, without a build.
+    reset_evidence
+    run_paru -S --noconfirm d-clean d-home
+    expect_status 1
+    expect_output 'sos-aur-gate --packagelist'
+    expect_absent d-clean
+    run_sos allow bad
+    expect_status 0
+    expect_output 'd-preload: loads a library'
+    without_terminal -S --noconfirm d-clean d-home
+    expect_status 0
+    expect_version d-home 1-1
+}
+
 # What pacman itself does with an archive: the files it puts on the system.
 pacman_does() {
     local name=$1 status=0

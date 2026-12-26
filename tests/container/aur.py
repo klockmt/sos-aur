@@ -1,6 +1,7 @@
 """Loopback stand-in for the AUR: RPC v5 `info` and dumb-HTTP git repos.
 
 aur.py publish NAME VERSION [DEPENDS...]
+aur.py split BASE NAME...      (a published recipe builds these instead)
 aur.py rename-base NAME BASE
 aur.py append NAME LINE
 aur.py set NAME FIELD JSON
@@ -36,8 +37,8 @@ install={name}.install
 # Top-level code, standing in for a malicious recipe.
 touch /tmp/markers/{name}-{version}.sourced
 echo "sourced {name} {version} gated=${{SOSAUR_GATE:-no}}" >>/tmp/markers/events
-package() {{ install -Dm644 /dev/null "$pkgdir/usr/share/{name}/{version}"; }}
 """
+PACKAGE = 'package() {{ install -Dm644 /dev/null "$pkgdir/usr/share/{name}/{version}"; }}\n'
 
 SCRIPTLET = """post_install() {{ touch /tmp/markers/{name}-{version}.scriptlet; }}
 post_upgrade() {{ post_install; }}
@@ -60,7 +61,7 @@ def srcinfo(name, version, depends):
 def write_recipe(work, name, version, depends):
     quoted = " ".join(f"'{dep}'" for dep in depends)
     values = {"name": name, "version": version, "depends": quoted}
-    (work / "PKGBUILD").write_text(PKGBUILD.format(**values))
+    (work / "PKGBUILD").write_text((PKGBUILD + PACKAGE).format(**values))
     (work / f"{name}.install").write_text(SCRIPTLET.format(**values))
     (work / ".SRCINFO").write_text(srcinfo(name, version, depends))
 
@@ -157,7 +158,10 @@ def bump(name, version):
     srcinfo_file.write_text(text.replace(f"{name}-{old}.bin", f"{name}-{version}.bin"))
     git(ROOT / "work" / name, "add", ".SRCINFO")
     edit(name, f"pkgver={old}\npkgrel=1\n", f"pkgver={version}\npkgrel=2\n")
-    set_field(name, "Version", json.dumps(f"{version}-2"))
+    catalog = json.loads(CATALOG.read_text())
+    for package, entry in catalog.items():
+        if entry["PackageBase"] == name:
+            set_field(package, "Version", json.dumps(f"{version}-2"))
 
 
 def add_file(name, path):
@@ -166,6 +170,24 @@ def add_file(name, path):
     (work / path).parent.mkdir(parents=True, exist_ok=True)
     (work / path).write_bytes(sys.stdin.buffer.read())
     push_path(name, path)
+
+
+def split(base, *names):
+    """The package base builds `names`, each from its own package_NAME()."""
+    listed = " ".join(f"'{name}'" for name in names)
+    edit(base, f"pkgname={base}\n", f"pkgbase={base}\npkgname=({listed})\n")
+    edit(base, f"install={base}.install\n", "")
+    edit(base, PACKAGE.format(name=base, version="1"), "")
+    srcinfo_file = ROOT / "work" / base / ".SRCINFO"
+    text = srcinfo_file.read_text().replace(f"\tinstall = {base}.install\n", "")
+    text = text.split("\npkgname = ")[0]
+    srcinfo_file.write_text(text + "".join(f"\npkgname = {name}\n" for name in names))
+    push_path(base, ".SRCINFO")
+    catalog = json.loads(CATALOG.read_text())
+    entry = catalog.pop(base)
+    for number, name in enumerate(names):
+        catalog[name] = entry | {"Name": name, "ID": 1000 * entry["ID"] + number}
+    CATALOG.write_text(json.dumps(catalog))
 
 
 def add_link(name, path, target):
@@ -273,6 +295,8 @@ if __name__ == "__main__":
         add_file(*args)
     elif command == "add-link":
         add_link(*args)
+    elif command == "split":
+        split(*args)
     elif command == "set":
         set_field(*args)
     elif command == "rename-base":

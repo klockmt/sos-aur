@@ -1,0 +1,129 @@
+//! What the installed version of a package already has, read without root. When
+//! something cannot be read it counts as absent, so it is asked about.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use crate::package_name;
+use crate::runner::{Call, Runner};
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+const CAPABILITY: &str = "security.capability";
+
+/// The permissions and owner of an installed regular file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Status {
+    pub mode: u32,
+    pub uid: u64,
+    pub gid: u64,
+}
+
+#[allow(dead_code)] // the install script is read once scripts are scanned
+pub trait Installed {
+    /// Whether the installed `package` owns the file at `path`, absolute.
+    fn owns(&self, package: &str, path: &Path) -> bool;
+    fn status(&self, path: &Path) -> Option<Status>;
+    /// The raw file capabilities of `path`.
+    fn capability(&self, path: &Path) -> Option<Vec<u8>>;
+    /// The install script pacman keeps for `package`.
+    fn install_script(&self, package: &str) -> Option<String>;
+}
+
+/// pacman's database and the filesystem.
+pub struct SystemInstalled {
+    runner: Rc<dyn Runner>,
+    database: PathBuf,
+    /// Version and files by package, asked once.
+    packages: RefCell<BTreeMap<String, Option<Package>>>,
+}
+
+#[derive(Clone)]
+struct Package {
+    version: String,
+    files: Rc<BTreeSet<PathBuf>>,
+}
+
+impl SystemInstalled {
+    pub fn new(runner: Rc<dyn Runner>, database: PathBuf) -> Self {
+        Self {
+            runner,
+            database,
+            packages: RefCell::default(),
+        }
+    }
+
+    fn pacman(&self, operation: &str, name: &str) -> Option<String> {
+        let mut call = Call::new("pacman", [operation, "--", name], TIMEOUT);
+        call.env = vec![("LC_ALL".into(), Some("C".into()))];
+        let output = self.runner.run(&call).ok()?;
+        (output.status == 0).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn package(&self, name: &str) -> Option<Package> {
+        if let Some(known) = self.packages.borrow().get(name) {
+            return known.clone();
+        }
+        let found = self.asked(name);
+        let known = found.clone();
+        self.packages.borrow_mut().insert(name.into(), known);
+        found
+    }
+
+    /// `pacman -Q` answers for whatever provides `name` too, so the answer
+    /// must name it.
+    fn asked(&self, name: &str) -> Option<Package> {
+        if !package_name::is_valid(name) {
+            return None;
+        }
+        let listed = self.pacman("-Q", name)?;
+        let (found, version) = listed.trim().split_once(' ')?;
+        if found != name || version.contains(['/', ' ', '\n']) {
+            return None;
+        }
+        let files = self.pacman("-Qlq", name)?;
+        Some(Package {
+            version: version.into(),
+            files: Rc::new(files.lines().map(PathBuf::from).collect()),
+        })
+    }
+}
+
+impl Installed for SystemInstalled {
+    fn owns(&self, package: &str, path: &Path) -> bool {
+        self.package(package)
+            .is_some_and(|package| package.files.contains(path))
+    }
+
+    fn status(&self, path: &Path) -> Option<Status> {
+        let found = fs::symlink_metadata(path).ok()?;
+        found.is_file().then(|| Status {
+            mode: found.mode() & 0o7777,
+            uid: found.uid().into(),
+            gid: found.gid().into(),
+        })
+    }
+
+    fn capability(&self, path: &Path) -> Option<Vec<u8>> {
+        let mut value = [0; 64];
+        let length = rustix::fs::lgetxattr(path, CAPABILITY, &mut value[..]).ok()?;
+        value.get(..length).map(<[u8]>::to_vec)
+    }
+
+    fn install_script(&self, package: &str) -> Option<String> {
+        let version = self.package(package)?.version;
+        let directory = self
+            .database
+            .join("local")
+            .join(format!("{package}-{version}"));
+        fs::read_to_string(directory.join("install")).ok()
+    }
+}
+
+#[cfg(test)]
+#[path = "installed_tests.rs"]
+mod tests;

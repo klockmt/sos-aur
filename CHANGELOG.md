@@ -60,6 +60,11 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   repeated names, devices, data past the end, a false extension) is dangerous;
   one that cannot be read is suspicious and not remembered. So are a package
   name the recipe does not declare and a claim on a system package.
+- In built archives, files under `/home` or `/root` and `/etc/ld.so.preload`
+  are dangerous. Setuid and setgid files, file capabilities, units that enable
+  themselves, pacman hooks, sudoers, polkit, kernel modules and other ways to
+  run at boot or as root are suspicious; a privilege the installed version
+  already has is only noted.
 
 ### Security
 

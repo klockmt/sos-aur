@@ -1,21 +1,24 @@
-//! Collects what the checks of one package's archive found. A flood of one kind
-//! of finding is folded into one.
+//! Collects what the checks of one package's archive found. Notices of one kind
+//! share a line, and a flood of one kind of finding is folded into one.
 
 use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 
-use crate::archive::hex;
-use crate::verdict::{Finding, Report, Severity};
+use crate::archive::{Entry, hex};
+use crate::verdict::{Finding, Notice, Report, Severity};
 
 /// How many findings of one kind are listed one by one.
 const LISTED: usize = 20;
+/// How many names a notice spells out.
+const NAMED: usize = 3;
 /// How much of a name or line a finding shows; its hash tells the rest apart.
 const SHOWN: usize = 160;
 
-/// How much a finding matters.
+/// What a route or a rule wants said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    Notice,
     Suspicious,
     Dangerous,
 }
@@ -25,6 +28,7 @@ pub enum Level {
 pub struct Found {
     pub package: String,
     findings: Vec<Finding>,
+    notices: BTreeMap<(&'static str, &'static str), Vec<String>>,
 }
 
 impl Found {
@@ -46,6 +50,7 @@ impl Found {
         evidence: &str,
     ) {
         let severity = match level {
+            Level::Notice => return self.notice(id, what, path),
             Level::Suspicious => Severity::Suspicious,
             Level::Dangerous => Severity::Dangerous,
         };
@@ -59,6 +64,13 @@ impl Found {
         });
     }
 
+    pub fn notice(&mut self, id: &'static str, what: &'static str, path: &str) {
+        self.notices
+            .entry((id, what))
+            .or_default()
+            .push(short(path));
+    }
+
     pub fn push(&mut self, finding: Finding) {
         if !self.findings.contains(&finding) {
             self.findings.push(finding);
@@ -66,9 +78,20 @@ impl Found {
     }
 
     pub fn report(self) -> Report {
+        let package = self.package;
+        let notices = self.notices.into_iter().map(|((id, what), paths)| {
+            let shown = paths.iter().take(NAMED).cloned().collect::<Vec<_>>();
+            let more = paths.len().saturating_sub(NAMED);
+            let more = match more {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            let message = format!("{package}: {what}: {}{more}", shown.join(", "));
+            Notice { id, message }
+        });
         Report {
-            notices: Vec::new(),
-            findings: folded(&self.package, self.findings),
+            notices: notices.collect(),
+            findings: folded(&package, self.findings),
             maintainer: None,
         }
     }
@@ -116,6 +139,14 @@ fn summary(package: &str, (id, severity): KindKey, more: usize, hasher: Sha256) 
     }
 }
 
+/// Enough of the content's hash that no other content can be made to match.
+pub fn content(entry: &Entry) -> String {
+    match entry.hash.is_empty() {
+        true => format!("-> {}", short(&entry.link)),
+        false => format!("sha256 {}", &entry.hash[..32]),
+    }
+}
+
 /// A name or line cut for display, with a hash of the whole when cut.
 pub fn short(text: &str) -> String {
     if text.len() <= SHOWN {
@@ -131,14 +162,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_flood_of_one_kind_is_folded() {
+    fn notices_of_a_kind_share_a_line_and_floods_are_folded() {
         let mut found = Found::new("pkg");
         for number in 0..30 {
             let path = format!("etc/{number}");
+            found.add(Level::Notice, "n", "startup", &path, "");
             found.add(Level::Suspicious, "s", "hook", &path, &format!("e{number}"));
         }
         found.add(Level::Suspicious, "s", "hook", "etc/0", "e0");
         let report = found.report();
+        assert_eq!(report.notices.len(), 1);
+        assert_eq!(
+            report.notices[0].message,
+            "pkg: startup: etc/0, etc/1, etc/2 and 27 more"
+        );
         assert_eq!(report.findings.len(), LISTED + 1);
         assert!(report.findings[LISTED].message.contains("10 more"));
     }

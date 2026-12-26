@@ -1,8 +1,43 @@
 //! Members of an archive, as the reader would report them, for the unit tests.
 
+use std::path::Path;
+
 use sha2::{Digest, Sha256};
 
+use super::installed::{Installed, Status};
 use crate::archive::{Entry, Kind, hex};
+
+/// Package `pkg` with at most one installed file.
+#[derive(Default)]
+pub struct FakeInstalled {
+    pub path: &'static str,
+    pub mode: u32,
+    pub uid: u64,
+    pub capability: Option<Vec<u8>>,
+    pub script: Option<&'static str>,
+}
+
+impl Installed for FakeInstalled {
+    fn owns(&self, package: &str, path: &Path) -> bool {
+        package == "pkg" && path == Path::new(self.path)
+    }
+
+    fn status(&self, _path: &Path) -> Option<Status> {
+        Some(Status {
+            mode: self.mode,
+            uid: self.uid,
+            gid: 0,
+        })
+    }
+
+    fn capability(&self, _path: &Path) -> Option<Vec<u8>> {
+        self.capability.clone()
+    }
+
+    fn install_script(&self, _package: &str) -> Option<String> {
+        self.script.map(String::from)
+    }
+}
 
 pub fn entry(path: &str, kind: Kind) -> Entry {
     Entry {

@@ -1,9 +1,9 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
 
 use super::*;
 use crate::archive::fixture::{Member, tar};
+use crate::built::fixture::FakeInstalled;
 use crate::private_dir::PrivateDir;
 use crate::runner::Output;
 use crate::test_fakes::FakeRunner;
@@ -50,7 +50,10 @@ impl Fixtures {
 
     fn check(self) -> Report {
         let runner: Rc<dyn Runner> = Rc::new(FakeRunner::replying(self.replies));
-        let checks = BuiltArchives::new(runner);
+        let checks = BuiltArchives {
+            installed: Box::new(FakeInstalled::default()),
+            runner,
+        };
         let built = Built {
             package_base: "base",
             declared: &[],
@@ -58,6 +61,12 @@ impl Fixtures {
         };
         checks.check(&built).expect("report")
     }
+}
+
+fn setuid(name: &str) -> Member {
+    let mut member = Member::file(name, b"elf");
+    member.mode = 0o4755;
+    member
 }
 
 #[test]
@@ -71,15 +80,12 @@ fn a_package_with_nothing_of_note_is_clean() {
 fn every_archive_of_a_split_package_is_checked_and_named() {
     let report = Fixtures::new()
         .package("one", vec![Member::file("usr/bin/a", b"x")])
-        .package(
-            "two",
-            vec![Member::file("usr/a", b"1"), Member::file("usr/a", b"2")],
-        )
+        .package("two", vec![setuid("usr/bin/b")])
         .check();
     assert_eq!(report.findings.len(), 1);
     assert_eq!(
         report.findings[0].message,
-        "two: is not an archive makepkg writes: stored twice: usr/a"
+        "two: runs with its owner's rights (setuid): usr/bin/b"
     );
 }
 
@@ -109,8 +115,17 @@ fn an_archive_that_cannot_be_read_is_not_remembered() {
 
 #[test]
 fn keeps_the_text_of_the_files_that_are_judged_by_it() {
-    assert!(wanted(".PKGINFO"));
-    for path in [".BUILDINFO", "usr/bin/a"] {
+    for path in [
+        ".PKGINFO",
+        ".INSTALL",
+        "usr/share/libalpm/hooks/a.hook",
+        "lib/udev/rules.d/a.rules",
+        "usr/lib/systemd/system/a.service",
+        "usr/src/a-1/dkms.conf",
+    ] {
+        assert!(wanted(path), "{path}");
+    }
+    for path in [".BUILDINFO", "usr/bin/a", "usr/share/doc/a"] {
         assert!(!wanted(path), "{path}");
     }
 }

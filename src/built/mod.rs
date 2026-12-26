@@ -1,15 +1,21 @@
 //! Checks of the built package archives, before paru installs them. Every
 //! archive is read; a finding in any of them concerns the whole package base.
 
+mod files;
 mod finding;
 #[cfg(test)]
 mod fixture;
+mod installed;
 mod pkginfo;
+mod place;
+mod privilege;
+mod rules;
 mod structure;
+mod units;
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
@@ -20,13 +26,17 @@ use crate::listing;
 use crate::runner::Runner;
 use crate::verdict::{Finding, Report, Severity};
 use finding::{Found, Level, short};
+use installed::{Installed, SystemInstalled};
 use pkginfo::{Declared, PkgInfo};
+use privilege::Privilege;
 
+const DATABASE: &str = "/var/lib/pacman";
 /// How many faults of a malformed archive are spelled out.
 const FAULTS: usize = 3;
 
 pub struct BuiltArchives {
     runner: Rc<dyn Runner>,
+    installed: Box<dyn Installed>,
 }
 
 impl BuiltArchives {
@@ -36,7 +46,11 @@ impl BuiltArchives {
     /// let check = sos_aur::built::BuiltArchives::new(runner);
     /// ```
     pub fn new(runner: Rc<dyn Runner>) -> Self {
-        Self { runner }
+        let installed = SystemInstalled::new(runner.clone(), PathBuf::from(DATABASE));
+        Self {
+            installed: Box::new(installed),
+            runner,
+        }
     }
 
     fn archive(&self, path: &Path, built: &Built<'_>) -> Report {
@@ -51,7 +65,13 @@ impl BuiltArchives {
             names: built.declared,
         };
         pkginfo::judge(&info, &declared, &mut found);
+        self.contents(&contents, &mut found);
         found.report()
+    }
+
+    fn contents(&self, contents: &Contents, found: &mut Found) {
+        let installed = self.installed.as_ref();
+        files::judge(&contents.entries, &Privilege { installed }, found);
     }
 }
 
@@ -71,7 +91,12 @@ impl ArchiveCheck for BuiltArchives {
 
 /// The members whose text some check reads.
 fn wanted(path: &str) -> bool {
-    path == ".PKGINFO"
+    let place = place::resolved(path);
+    matches!(path, ".PKGINFO" | ".INSTALL")
+        || place::route_of(&place).is_some()
+        || rules::rule_of(&place).is_some()
+        || units::in_systemd(&place)
+        || place.ends_with("/dkms.conf")
 }
 
 /// Whether the archive was read to the end and is one makepkg could have made.
