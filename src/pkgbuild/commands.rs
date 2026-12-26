@@ -8,7 +8,7 @@ use super::lexer::{Part, Word};
 use super::param::{Expansion, Operator, Subscript};
 use super::vars::{Assigned, Value};
 use super::walk::Walker;
-use super::words::{assignment, is_name, is_pkgbuild_variable, only_globbing, plain};
+use super::words::{assignment, is_pkgbuild_variable, only_globbing, plain};
 use super::{Failure, unreadable};
 
 impl Walker<'_> {
@@ -49,8 +49,9 @@ impl Walker<'_> {
                     found.value = Assigned::Word(value);
                     self.apply(&found, conditional)?;
                 }
-                // Exporting a variable changes nothing here.
-                None if plain(word).is_some_and(is_name) => {}
+                // Not any name: `:` may have given one like LD_PRELOAD a value,
+                // and exporting it hands that to all makepkg runs.
+                None if plain(word).is_some_and(is_pkgbuild_variable) => {}
                 _ => return unreadable("it exports what cannot be told".into()),
             }
         }

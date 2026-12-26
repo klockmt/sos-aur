@@ -120,6 +120,21 @@ fn an_export_is_applied_or_refused() {
     ]);
 }
 
+/// Everything makepkg starts, down to curl and sha256sum, would get these.
+#[test]
+fn a_default_cannot_reach_the_programs_of_makepkg() {
+    for name in ["LD_PRELOAD", "GIT_SSH_COMMAND", "GIT_EXEC_PATH"] {
+        let case = format!("source=(good)\n: ${{{name}:=./evil}}\nexport {name}\n");
+        let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+        fs::write(dir.path().join("PKGBUILD"), &case).expect("write");
+        let found = read(dir.path(), &SystemRunner::from_env(), "x86_64");
+        assert!(
+            matches!(found, Err(Failure::Unreadable(_))),
+            "{case:?}: {found:?}"
+        );
+    }
+}
+
 #[test]
 fn an_expansion_that_assigns_is_seen_wherever_it_is() {
     none_disagree(&[

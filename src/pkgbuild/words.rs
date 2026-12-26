@@ -109,7 +109,7 @@ fn indexed(target: &str) -> Option<(&str, Option<usize>)> {
     }
 }
 
-pub fn is_name(name: &str) -> bool {
+fn is_name(name: &str) -> bool {
     let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
     !name.is_empty() && name.chars().all(named) && !name.starts_with(|c: char| c.is_ascii_digit())
 }
