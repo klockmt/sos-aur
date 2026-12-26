@@ -115,8 +115,8 @@ rejected; there is no silent fallback to an unisolated build.
   `.INSTALL`. Anything new or worse in the archive still asks.
 - Login settings (PAM) are suspicious when they can let someone in without a
   password, load a module from an unusual place or from the package itself, run a
-  program, or replace a shared stack or another package's file. What the installed
-  version already has unchanged is a notice. Other login settings are notices.
+  program, or replace a shared stack or another package's file. A module or
+  file the installed version already has unchanged is a notice. Other login settings are notices.
 - Compiled programs are not analyzed.
 
 **After the install**
