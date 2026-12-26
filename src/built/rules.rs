@@ -216,9 +216,18 @@ fn sysctl(text: &str) -> Option<Hit> {
             return false;
         };
         let key = key.trim().trim_start_matches('-').replace('/', ".");
-        let pipes = key == "kernel.core_pattern" && value.trim().starts_with('|');
-        pipes || matches!(key.as_str(), "kernel.modprobe" | "kernel.hotplug")
+        let sets = |name: &str| globbed(&key, name);
+        let pipes = sets("kernel.core_pattern") && value.trim().starts_with('|');
+        pipes || sets("kernel.modprobe") || sets("kernel.hotplug")
     })
+}
+
+/// Whether `key` may name `name`; after a wildcard, anything may.
+fn globbed(key: &str, name: &str) -> bool {
+    match key.find(['*', '?', '[']) {
+        Some(at) => name.starts_with(&key[..at]),
+        None => key == name,
+    }
 }
 
 /// Libraries from a directory anyone can write to are worth a question.

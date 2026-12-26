@@ -281,3 +281,21 @@ fn an_included_library_list_is_judged_by_where_it_is() {
         &["include /etc/ld.so.conf.d/*.conf", "/usr/lib/x # not /tmp"],
     );
 }
+
+/// systemd-sysctl sets every key a glob matches.
+#[test]
+fn a_sysctl_glob_is_a_key_it_can_match() {
+    both(
+        "usr/lib/sysctl.d/x.conf",
+        &[
+            "kernel.core_patter? = |/x",
+            "kernel.modprob* = /x",
+            "*/hotplug = /x",
+            "kernel.[h]otplug = /x",
+        ],
+        &[
+            "net.ipv4.conf.*.rp_filter = 1",
+            "kernel.core_patter? = core",
+        ],
+    );
+}
