@@ -7,6 +7,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
 
+use rustix::process::{Signal, set_parent_process_death_signal};
 use sos_aur::allow_command;
 use sos_aur::aur_urls::{self, AurSettings, AurUrls};
 use sos_aur::builtin::{self, Outside};
@@ -68,6 +69,12 @@ fn pass_on(status: ExitStatus) -> ExitCode {
 
 fn run_gate(args: &[OsString]) -> ExitCode {
     let mut terminal = Tty::default();
+    // paru killed alone must not leave a build running. Everything the gate
+    // starts dies with the gate.
+    if let Err(error) = set_parent_process_death_signal(Some(Signal::KILL)) {
+        terminal.tell(&format!("sos-aur: cannot follow paru, rejected: {error}"));
+        return ExitCode::FAILURE;
+    }
     let (session, dir, outside) = match gate_context() {
         Ok(found) => found,
         Err(error) => {

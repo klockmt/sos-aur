@@ -20,6 +20,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   multicast. A nameserver on this machine is still asked, for DNS only. A proxy
   that points at this machine stops working, and a failed build says so. Calls
   that only list have no network.
+- Killing paru stops the build and everything it started.
 - Directories that makepkg.conf shares between packages (PKGDEST, SRCDEST,
   LOGDEST and the like) get a `sos-aur/<base>` part per package, and only the
   listed, declared archives of a build move to PKGDEST. A package cannot

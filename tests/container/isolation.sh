@@ -384,3 +384,6 @@ EOF
 }
 
 isolation_kill_gate() { kill_during_build -x sos-aur-gate; }
+
+# The real paru, not the sos-aur that stands before it.
+isolation_kill_paru() { kill_during_build -f '^/usr/s?bin/paru '; }
