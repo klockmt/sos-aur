@@ -88,6 +88,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A line in a settings file is judged every way a program may cut it, so a
   comment ending in a backslash, a split word or a lone carriage return hides
   nothing.
+- A polkit action is read as XML: a line starting with `#` is no longer
+  dropped, and an answer not written out plainly, or behind an entity or
+  another encoding, is asked about.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

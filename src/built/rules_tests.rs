@@ -149,6 +149,27 @@ fn polkit_actions_that_grant() {
     assert!(asks(path, "<allow_any >yes</allow_any>"));
 }
 
+/// polkit 128 takes each of these as `yes`.
+#[test]
+fn a_polkit_action_is_read_as_the_xml_it_is() {
+    let path = "usr/share/polkit-1/actions/x.policy";
+    for element in [
+        // `#` starts no comment in XML.
+        "<allow_active>auth_admin</allow_active><x>\n# </x><allow_any>yes</allow_any>",
+        "<allow_active>no<!-- -->yes</allow_active>",
+        "<allow_active>no<![CDATA[]]>yes</allow_active>",
+        "<allow_active>no<?x?>yes</allow_active>",
+        "<allow_active>no<b/>yes</allow_active>",
+        "<allow_active a='>no<'>yes</allow_active>",
+    ] {
+        assert!(asks(path, element), "{element}");
+    }
+    let entity = "<!DOCTYPE a [<!ENTITY g \"&#60;allow_any>yes&#60;/allow_any>\">]><a>&g;</a>";
+    assert!(asks(path, entity));
+    let wide: String = "<a/>".chars().flat_map(|c| [c, '\0']).collect();
+    assert!(asks(path, &wide));
+}
+
 #[test]
 fn pam_files_are_noted_and_those_that_run_programs_asked_about() {
     let path = "etc/pam.d/x";

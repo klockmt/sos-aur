@@ -13,7 +13,16 @@ pub struct Hit {
     pub line: String,
 }
 
+/// How a rule's file is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    /// Lines, `#` starting a comment.
+    Lines,
+    Xml,
+}
+
 pub struct Rule {
+    format: Format,
     pub id: &'static str,
     pub what: &'static str,
     /// Whether what the file holds is run, so traur should read it.
@@ -24,13 +33,20 @@ pub struct Rule {
 
 impl Rule {
     pub fn judge(&self, text: &str) -> Option<Hit> {
-        (self.judge)(&readings(text, &['#']).join("\n"))
+        match self.format {
+            Format::Lines => (self.judge)(&readings(text, &['#']).join("\n")),
+            Format::Xml => (self.judge)(text),
+        }
     }
 }
 
 macro_rules! rule {
     ($id:literal, $what:literal, $runs:literal, $applies:expr, $judge:expr) => {
+        rule!(Format::Lines, $id, $what, $runs, $applies, $judge)
+    };
+    ($format:expr, $id:literal, $what:literal, $runs:literal, $applies:expr, $judge:expr) => {
         Rule {
+            format: $format,
             id: $id,
             what: $what,
             runs: $runs,
@@ -98,6 +114,7 @@ const RULES: [Rule; 10] = [
         preload_variable
     ),
     rule!(
+        Format::Xml,
         "polkit-action",
         "lets an action run without asking for a password",
         false,
@@ -262,9 +279,22 @@ fn preload_variable(text: &str) -> Option<Hit> {
     })
 }
 
-/// Only `no` and the `auth_` answers ask for something. Anything else in an
-/// `allow_` element, `yes` or what this cannot read, is a grant.
+/// Only `no` and the `auth_` answers ask for something. polkit keeps the last
+/// piece of text an element holds, so a comment, a child or a CDATA section in
+/// it changes the answer: only an element written out plainly is believed, and
+/// an entity or another encoding could hide one.
 fn polkit_action(text: &str) -> Option<Hit> {
+    let hidden = ["<!ENTITY", "\0"].iter().any(|mark| text.contains(mark));
+    let hidden = hidden.then(|| "cannot be read as written".to_string());
+    let grant = || text.split("<allow_").skip(1).find_map(granted);
+    hidden.or_else(grant).map(|line| Hit {
+        level: Suspicious,
+        line,
+    })
+}
+
+/// What `element`, the text after `<allow_`, grants.
+fn granted(element: &str) -> Option<String> {
     const ASKS: [&str; 5] = [
         "no",
         "auth_self",
@@ -272,15 +302,15 @@ fn polkit_action(text: &str) -> Option<Hit> {
         "auth_self_keep",
         "auth_admin_keep",
     ];
-    let grant = text.split("<allow_").skip(1).find_map(|element| {
-        let (name, rest) = element.split_once('>')?;
-        let answer = rest.split('<').next().unwrap_or_default().trim();
-        (!ASKS.contains(&answer)).then(|| format!("allow_{name}: {answer}"))
+    let plain = element.split_once('>').is_some_and(|(name, rest)| {
+        ASKS.iter().any(|answer| {
+            let written = rest.strip_prefix(answer);
+            let closed = written.and_then(|rest| rest.strip_prefix("</allow_"));
+            closed.is_some_and(|rest| rest.strip_prefix(name).is_some_and(|r| r.starts_with('>')))
+        })
     });
-    grant.map(|line| Hit {
-        level: Suspicious,
-        line,
-    })
+    let shown = element.split_once("</").map_or(element, |(start, _)| start);
+    (!plain).then(|| format!("allow_{}", shown.trim()))
 }
 
 fn pam(text: &str) -> Option<Hit> {
