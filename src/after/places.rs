@@ -246,6 +246,13 @@ const PLACES: &[Place] = &[
     config("plasma-workspace/env", Depth::Tree, Shell),
     config("plasma-workspace/shutdown", Depth::Tree, Shell),
     config("environment.d", Depth::Tree, Shell),
+    // Window managers run what their settings say at login.
+    config("hypr", Depth::Tree, Autostart),
+    config("sway", Depth::Tree, Autostart),
+    config("i3", Depth::Tree, Autostart),
+    config("openbox", Depth::Tree, Autostart),
+    config("bspwm", Depth::Tree, Autostart),
+    config("river", Depth::Tree, Autostart),
     config("autostart", Depth::Tree, Autostart),
     // Units, and the generators beside them.
     config("systemd", Depth::Tree, Service),

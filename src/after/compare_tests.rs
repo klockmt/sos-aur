@@ -371,3 +371,20 @@ fn a_shipped_link_does_not_hide_what_is_written_behind_it() {
         ["etc/systemd/system/x.service.d/later.conf nobody"]
     );
 }
+
+#[test]
+fn what_window_managers_and_the_users_bus_start_is_told() {
+    let system = FakeSystem::new();
+    let added = [
+        "home/u/.config/hypr/hyprland.conf",
+        "home/u/.config/i3/config",
+        "home/u/.config/sway/config",
+        "home/u/.local/share/dbus-1/services/x.service",
+    ];
+    let found = told(&system, &[], || {
+        added.iter().for_each(|file| system.write(file, "x"));
+    });
+    let mut told = entries(&system, &found);
+    told.sort();
+    assert_eq!(told, added.map(|file| format!("{file} nobody")));
+}
