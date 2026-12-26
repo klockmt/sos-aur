@@ -203,7 +203,7 @@ fn srcinfo_gives_the_same_facts() {
 
 #[test]
 fn a_function_full_of_closing_braces_is_not_probed_without_end() {
-    let lines = "}\n".repeat(40);
+    let lines = "}\n".repeat(300);
     let text = format!("package() {{\n    cat <<EOF\n{lines}EOF\n}}\n");
     assert_eq!(why(&text), "the end of package() cannot be told");
 }

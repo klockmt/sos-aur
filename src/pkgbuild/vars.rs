@@ -1,6 +1,7 @@
 //! The values the PKGBUILD's top level gives its variables, as far as they can
 //! be known without running it.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use super::expand;
@@ -48,8 +49,17 @@ pub struct Assignment {
     pub value: Assigned,
 }
 
+/// What one PKGBUILD may expand to, in bytes of text and of work on it. No
+/// real one comes near.
+const BUDGET: usize = 1 << 24;
+/// What a word costs besides its text.
+pub const WORD_COST: usize = 64;
+
 #[derive(Debug, Default)]
-pub struct Vars(HashMap<String, Value>);
+pub struct Vars {
+    values: HashMap<String, Value>,
+    spent: Cell<usize>,
+}
 
 impl Vars {
     /// makepkg's own `CARCH`, which decides the arrays it reads.
@@ -60,16 +70,34 @@ impl Vars {
     }
 
     pub fn get(&self, name: &str) -> Option<&Value> {
-        self.0.get(name)
+        self.values.get(name)
     }
 
     pub fn set(&mut self, name: &str, value: Value) {
-        self.0.insert(name.into(), value);
+        self.values.insert(name.into(), value);
+    }
+
+    /// Counts `cost` before it is paid; an error from the budget on.
+    pub fn spend(&self, cost: usize) -> Result<(), String> {
+        self.spent.set(self.spent.get().saturating_add(cost));
+        if self.exhausted() {
+            return Err("it expands to more than any real recipe".into());
+        }
+        Ok(())
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.spent.get() > BUDGET
     }
 
     pub fn assign(&mut self, assignment: &Assignment) {
         let name = &assignment.name;
-        let value = self.value_of(assignment).unwrap_or_else(|why| {
+        let paid = |value: Value| {
+            self.spend(cost(&value))?;
+            Ok(value)
+        };
+        let value = self.value_of(assignment).and_then(paid);
+        let value = value.unwrap_or_else(|why: String| {
             let array = self.may_become_array(assignment);
             Value::Unknown { why, array }
         });
@@ -99,6 +127,12 @@ impl Vars {
             }
         }
     }
+}
+
+/// An append copies everything the array already holds.
+fn cost(value: &Value) -> usize {
+    let words = value.elements().unwrap_or_default();
+    words.iter().map(|word| word.len() + WORD_COST).sum()
 }
 
 /// `name=(…)` and `name+=(…)`.

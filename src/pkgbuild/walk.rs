@@ -8,8 +8,9 @@ use super::vars::{Assigned, Assignment, Value, Vars};
 use super::words::{assignment, function_header, is_pkgbuild_variable, plain};
 use super::{Failure, unreadable};
 
-/// No real function has near this many `}` lines that do not end it.
-const MAX_TRIES: usize = 32;
+/// Each probe runs bash, and a here-document can hold any number of `}` lines.
+/// No real recipe needs this many for all its functions together.
+const MAX_PROBES: usize = 256;
 const CASE_ENDS: [&str; 3] = [";;", ";&", ";;&"];
 
 /// Whether a piece of the canonical text is complete as bash reads it.
@@ -20,6 +21,7 @@ pub struct Walker<'a> {
     parses: &'a Parses<'a>,
     pub vars: Vars,
     pub functions: Vec<String>,
+    probes: usize,
 }
 
 impl<'a> Walker<'a> {
@@ -29,6 +31,7 @@ impl<'a> Walker<'a> {
             parses,
             vars,
             functions: Vec::new(),
+            probes: 0,
         }
     }
 
@@ -40,11 +43,18 @@ impl<'a> Walker<'a> {
                 continue;
             }
             match self.token()? {
-                Token::End => return Ok(()),
+                Token::End => return self.within_budget(),
                 Token::Word(word) => self.statement(word, false)?,
                 Token::Op(op) => return unreadable(format!("it has {op:?} at top level")),
             }
         }
+    }
+
+    fn within_budget(&self) -> Result<(), Failure> {
+        if self.vars.exhausted() {
+            return unreadable("it expands to more than any real recipe".into());
+        }
+        Ok(())
     }
 
     pub(super) fn token(&mut self) -> Result<Token, Failure> {
@@ -90,6 +100,7 @@ impl<'a> Walker<'a> {
     }
 
     fn statement(&mut self, first: Word, conditional: bool) -> Result<(), Failure> {
+        self.within_budget()?;
         match plain(&first) {
             Some(":") => self.defaults(conditional)?,
             Some("if") => self.if_block()?,
@@ -300,20 +311,18 @@ impl<'a> Walker<'a> {
     }
 
     /// Where the first `}` line is up to which bash finds the text complete.
-    fn end_of_function(&self) -> Result<Option<usize>, Failure> {
+    fn end_of_function(&mut self) -> Result<Option<usize>, Failure> {
         let rest = self.lexer.rest();
         let mut end = 0;
-        // Each try runs bash, and a here-document can hold any number of them.
-        let mut tries = 0;
         for line in rest.split_inclusive('\n') {
             end += line.len();
             let line = line.trim_end_matches('\n');
             if !line.starts_with('}') {
                 continue;
             }
+            self.probes += 1;
             // `}; x` or `} >x` would hide what follows the function.
-            tries += 1;
-            if line != "}" || tries > MAX_TRIES {
+            if line != "}" || self.probes > MAX_PROBES {
                 return Ok(None);
             }
             if (self.parses)(&rest[..end])? {

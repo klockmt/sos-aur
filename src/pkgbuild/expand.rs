@@ -3,7 +3,7 @@
 
 use super::lexer::{Part, Word};
 use super::param::{Expansion, Operator, Subscript};
-use super::vars::{Value, Vars};
+use super::vars::{Value, Vars, WORD_COST};
 
 /// An assignment to a plain variable: no splitting and no brace expansion.
 pub fn scalar(word: &Word, vars: &Vars) -> Result<String, String> {
@@ -17,7 +17,11 @@ pub fn scalar(word: &Word, vars: &Vars) -> Result<String, String> {
                 }
                 out.push_str(text);
             }
-            Part::Param { of, .. } => out.push_str(&parameter(of, vars)?.0.join(" ")),
+            Part::Param { of, .. } => {
+                let value = parameter(of, vars)?.0.join(" ");
+                vars.spend(value.len())?;
+                out.push_str(&value);
+            }
         }
     }
     Ok(out)
@@ -26,7 +30,7 @@ pub fn scalar(word: &Word, vars: &Vars) -> Result<String, String> {
 pub fn array(words: &[Word], vars: &Vars) -> Result<Vec<String>, String> {
     let mut all = Vec::new();
     for word in words {
-        for variant in braces(word)? {
+        for variant in braces(word, vars)? {
             all.extend(fields(&variant, vars)?);
         }
     }
@@ -49,6 +53,8 @@ fn fields(word: &Word, vars: &Vars) -> Result<Vec<String>, String> {
             Part::Param { of, quoted, .. } => {
                 quoted_somewhere |= quoted;
                 let values = joined(of, parameter(of, vars)?, *quoted);
+                let cost = values.0.iter().map(|one| one.len() + WORD_COST);
+                vars.spend(cost.sum())?;
                 push_parameter(&mut fields, values, *quoted)?;
             }
         }
@@ -117,7 +123,7 @@ fn push_parameter(
 }
 
 /// `pre{a,b}post` as `preapost prebpost`, when the braces are unquoted.
-fn braces(word: &Word) -> Result<Vec<Word>, String> {
+fn braces(word: &Word, vars: &Vars) -> Result<Vec<Word>, String> {
     let Some((at, text)) = opening(word) else {
         return Ok(vec![word.clone()]);
     };
@@ -129,12 +135,14 @@ fn braces(word: &Word) -> Result<Vec<Word>, String> {
     };
     let mut all = Vec::new();
     for one in choices.split(',') {
+        // Each pair multiplies the words: thirty would fill the memory.
+        vars.spend(WORD_COST * word.len() + text.len())?;
         let mut variant = word.clone();
         variant[at] = Part::Text {
             text: format!("{before}{one}{after}"),
             quoted: false,
         };
-        all.extend(braces(&variant)?);
+        all.extend(braces(&variant, vars)?);
     }
     Ok(all)
 }
@@ -191,7 +199,7 @@ fn parameter(of: &Expansion, vars: &Vars) -> Result<(Vec<String>, bool), String>
         .ok_or_else(|| format!("${} is not set in the PKGBUILD", of.name))?
         .elements()?;
     let (chosen, many) = select(elements, of.subscript);
-    let changed = chosen.iter().map(|one| apply(one, &of.operator));
+    let changed = chosen.iter().map(|one| apply(one, &of.operator, vars));
     Ok((changed.collect::<Result<_, _>>()?, many))
 }
 
@@ -225,7 +233,8 @@ fn literal(text: &str) -> Result<&str, String> {
     Ok(text)
 }
 
-fn apply(value: &str, operator: &Operator) -> Result<String, String> {
+fn apply(value: &str, operator: &Operator, vars: &Vars) -> Result<String, String> {
+    vars.spend(value.len())?;
     match operator {
         Operator::None => Ok(value.into()),
         // bash folds case and counts characters by the locale.
@@ -241,8 +250,16 @@ fn apply(value: &str, operator: &Operator) -> Result<String, String> {
             suffix,
             longest,
             pattern,
-        } => Ok(cut(value, literal(pattern)?, *suffix, *longest)),
-        Operator::Replace(rest) => replaced(value, rest),
+        } => {
+            let pattern = literal(pattern)?;
+            if pattern.contains('?') && !value.is_ascii() {
+                return Err("characters are counted by the locale".into());
+            }
+            // Every place to cut is tried against the pattern.
+            vars.spend((value.len() + 1).saturating_mul(value.len() + pattern.len() + 1))?;
+            Ok(cut(value, pattern, *suffix, *longest))
+        }
+        Operator::Replace(rest) => replaced(value, rest, vars),
         _ => Err(format!(
             "the value of an expansion {operator:?} is not worked out"
         )),
@@ -270,7 +287,7 @@ fn cut(value: &str, pattern: &str, suffix: bool, longest: bool) -> String {
 
 /// `/pattern/new`, `//pattern/new`, `/#pattern/new` and `/%pattern/new`, for a
 /// pattern that is plain text.
-fn replaced(value: &str, operator: &str) -> Result<String, String> {
+fn replaced(value: &str, operator: &str, vars: &Vars) -> Result<String, String> {
     let kind = operator
         .chars()
         .next()
@@ -281,6 +298,12 @@ fn replaced(value: &str, operator: &str) -> Result<String, String> {
     if pattern.contains(['*', '?']) || new.contains('&') {
         return Err("a replacement is not understood".into());
     }
+    let places = match (kind, pattern) {
+        (_, "") => 1,
+        (Some('#' | '%'), _) => 1,
+        _ => value.matches(pattern).count(),
+    };
+    vars.spend(places.saturating_mul(new.len()))?;
     Ok(replace(value, kind, pattern, new))
 }
 
@@ -304,21 +327,33 @@ fn replace(value: &str, kind: Option<char>, pattern: &str, new: &str) -> String 
     }
 }
 
-/// A shell pattern of plain characters, `*` and `?`.
+/// A shell pattern of plain characters, `*` and `?`. On a mismatch only the
+/// last `*` is retried, so the work stays the product of the two lengths.
 fn matches(pattern: &str, text: &str) -> bool {
-    let mut chars = pattern.chars();
-    match chars.next() {
-        None => text.is_empty(),
-        Some('*') => (0..=text.len())
-            .filter(|at| text.is_char_boundary(*at))
-            .any(|at| matches(chars.as_str(), &text[at..])),
-        Some(wanted) => {
-            let mut left = text.chars();
-            left.next()
-                .is_some_and(|found| wanted == '?' || found == wanted)
-                && matches(chars.as_str(), left.as_str())
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut at, mut read) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while read < text.len() {
+        match pattern.get(at) {
+            Some('*') => {
+                star = Some((at, read));
+                at += 1;
+            }
+            Some(&wanted) if wanted == '?' || wanted == text[read] => {
+                at += 1;
+                read += 1;
+            }
+            _ => {
+                let Some((back, from)) = star else {
+                    return false;
+                };
+                (at, read) = (back + 1, from + 1);
+                star = Some((back, read));
+            }
         }
     }
+    pattern[at..].iter().all(|wanted| *wanted == '*')
 }
 
 #[cfg(test)]

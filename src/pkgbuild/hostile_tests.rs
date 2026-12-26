@@ -187,3 +187,26 @@ fn arrays_appends_and_words_follow_bash() {
         "source=(a\\\nb)\n",
     ]);
 }
+
+#[test]
+fn text_that_grows_without_end_is_given_up_on() {
+    let braces = format!("source=({})\n", "{a,b}".repeat(30));
+    let doubling = format!(
+        "_a=xxxxxxxx\n{}source=(\"$_a\")\n",
+        "_a=$_a$_a\n".repeat(30)
+    );
+    let stars = format!(
+        "_a={}\nsource=(\"${{_a##{}b}}\")\n",
+        "a".repeat(8000),
+        "*a".repeat(30)
+    );
+    let grows = format!("_a={0}\nsource=(\"${{_a//a/{0}}}\")\n", "a".repeat(60_000));
+    for case in [braces, doubling, stars, grows] {
+        let dir = PrivateDir::create(&env::temp_dir()).expect("dir");
+        fs::write(dir.path().join("PKGBUILD"), &case).expect("write");
+        let started = std::time::Instant::now();
+        let found = read(dir.path(), &SystemRunner::from_env(), "x86_64");
+        assert!(matches!(found, Err(Failure::Unreadable(_))), "{:.60}", case);
+        assert!(started.elapsed().as_secs() < 5, "{:.60}", case);
+    }
+}
