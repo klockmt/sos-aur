@@ -94,9 +94,13 @@ fn an_unusual_name_gets_no_command_with_it() {
 
 #[test]
 fn an_edit_is_never_undone_by_removing_the_file() {
-    let changed = entry("/etc/profile", Some(file(0o644)), Some(file(0o600)));
+    let edited = Item {
+        kind: Kind::File(Content::Hash([1; 32])),
+        ..file(0o644)
+    };
+    let changed = entry("/etc/profile", Some(file(0o644)), Some(edited.clone()));
     assert_eq!(changed.undo.as_deref(), Some("sudoedit -- '/etc/profile'"));
-    let home = entry("/h/u/.bashrc", Some(file(0o644)), Some(file(0o600)));
+    let home = entry("/h/u/.bashrc", Some(file(0o644)), Some(edited));
     assert_eq!(
         home.undo.as_deref(),
         Some("take it out of /h/u/.bashrc by hand")
@@ -104,6 +108,35 @@ fn an_edit_is_never_undone_by_removing_the_file() {
     let gone = entry("/etc/profile", Some(file(0o644)), None);
     assert!(gone.what.starts_with("removed "), "{}", gone.what);
     assert!(gone.see.is_none() && !gone.undo.expect("undo").contains("rm "));
+}
+
+#[test]
+fn permissions_and_links_are_put_back_as_they_were() {
+    let undo = |before, after| entry("/etc/x", before, after).undo.expect("undo");
+    let open = undo(Some(file(0o640)), Some(file(0o666)));
+    assert_eq!(open, "sudo chmod 640 -- '/etc/x'");
+    let taken = Item {
+        uid: 1000,
+        ..file(0o4755)
+    };
+    assert_eq!(
+        undo(Some(file(0o755)), Some(taken)),
+        "sudo chown 0:0 -- '/etc/x' && sudo chmod 755 -- '/etc/x'"
+    );
+    let moved = Item {
+        kind: Kind::Link {
+            to: "/tmp/evil".into(),
+            file: None,
+        },
+        ..link()
+    };
+    assert_eq!(
+        undo(Some(link()), Some(moved.clone())),
+        "sudo ln -sfnT -- '/x' '/etc/x'"
+    );
+    assert_eq!(undo(Some(link()), None), "sudo ln -sT -- '/x' '/etc/x'");
+    let replaced = entry("/h/u/x", Some(moved), None).undo.expect("undo");
+    assert_eq!(replaced, "ln -sT -- '/tmp/evil' '/h/u/x'");
 }
 
 #[test]

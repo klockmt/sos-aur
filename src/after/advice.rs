@@ -65,29 +65,59 @@ impl Surroundings {
             details(change, owner)
         );
         match owner {
-            Owner::Nobody => advice(what, look(change), self.removal(change)),
+            Owner::Nobody => advice(what, look(change), self.removal(subject, change)),
             Owner::Altered(name) | Owner::Untouched(name) => of_package(what, name),
         }
     }
 
-    /// Only what appeared is removed; an edit is taken back by hand.
-    fn removal(&self, change: &Change) -> Option<String> {
+    /// Only what appeared is removed. A link or permissions are put back as
+    /// they were; content is taken back by hand.
+    fn removal(&self, subject: Subject, change: &Change) -> Option<String> {
         let path = &change.path;
+        if let Some(command) = self.restore(change) {
+            return Some(command);
+        }
         let command = |tool: &str| quoted(path).map(|path| format!("{tool} -- {path}"));
         let by_hand = format!("take it out of {} by hand", shown(path));
         match (&change.before, &change.after) {
             (None, Some(_)) => {
                 let tool = if self.in_home(path) { "rm" } else { "sudo rm" };
-                Some(
-                    command(tool).unwrap_or_else(|| {
-                        "its name has unusual characters: remove it by hand".into()
-                    }),
-                )
+                let unusual = "its name has unusual characters: remove it by hand";
+                Some(command(tool).unwrap_or_else(|| unusual.into()))
+            }
+            (Some(_), Some(_)) if subject == Subject::Program => {
+                Some("install it again from where you got it".into())
             }
             (Some(_), Some(_)) if self.in_home(path) => Some(by_hand),
             (Some(_), Some(_)) => Some(command("sudoedit").unwrap_or(by_hand)),
             _ => Some("put it back from a copy or a snapshot".into()),
         }
+    }
+
+    /// The exact command when only a link or the permissions differ.
+    fn restore(&self, change: &Change) -> Option<String> {
+        let old = change.before.as_ref()?;
+        let path = quoted(&change.path)?;
+        let sudo = if self.in_home(&change.path) {
+            ""
+        } else {
+            "sudo "
+        };
+        let new = change.after.as_ref();
+        if let Kind::Link { to, .. } = &old.kind {
+            let to = quoted_target(to)?;
+            return match new.map(|item| &item.kind) {
+                None => Some(format!("{sudo}ln -sT -- {to} {path}")),
+                Some(Kind::Link { .. }) => Some(format!("{sudo}ln -sfnT -- {to} {path}")),
+                Some(_) => None,
+            };
+        }
+        let new = new.filter(|new| new.kind == old.kind)?;
+        let mode = (new.mode != old.mode).then(|| format!("{sudo}chmod {:o} -- {path}", old.mode));
+        let owner = ((new.uid, new.gid) != (old.uid, old.gid))
+            .then(|| format!("sudo chown {}:{} -- {path}", old.uid, old.gid));
+        let commands: Vec<String> = owner.into_iter().chain(mode).collect();
+        (!commands.is_empty()).then(|| commands.join(" && "))
     }
 
     fn enabled(&self, unit: &str, link: &Path) -> Advice {
@@ -217,8 +247,9 @@ fn runs_as_owner(item: &Item) -> bool {
 
 fn look(change: &Change) -> Option<String> {
     let after = change.after.as_ref()?;
-    let tool = match (&after.kind, change.path.extension()) {
-        (Kind::File(_), _) if after.mode & 0o111 == 0 => "less",
+    let tool = match after.kind {
+        Kind::File(_) if after.mode & 0o111 == 0 => "less",
+        Kind::Dir => "ls -ld",
         _ => "ls -l",
     };
     match quoted(&change.path) {
@@ -338,9 +369,14 @@ pub fn shown(path: &Path) -> String {
 
 /// The path in single quotes, when nothing in it can mean something else.
 fn quoted(path: &Path) -> Option<String> {
-    let text = path.to_str()?;
+    quoted_target(path).filter(|_| path.is_absolute())
+}
+
+/// Where a link pointed, which need not be absolute.
+fn quoted_target(to: &Path) -> Option<String> {
+    let text = to.to_str()?;
     let plain = |c: char| c.is_ascii_alphanumeric() || " ._@:+,=%/-".contains(c);
-    (path.is_absolute() && text.chars().all(plain)).then(|| format!("'{text}'"))
+    (!text.is_empty() && text.chars().all(plain)).then(|| format!("'{text}'"))
 }
 
 /// A user or group name that needs no quoting and is no option.
