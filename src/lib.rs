@@ -1,5 +1,6 @@
 //! Checks AUR packages that paru builds and installs.
 
+pub mod after;
 pub mod allow_command;
 pub mod approval;
 pub mod archive;
