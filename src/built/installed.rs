@@ -77,6 +77,13 @@ fn same_as(installed: &dyn Installed, path: &Path, member: &Entry) -> bool {
     }
 }
 
+/// The raw file capabilities of `path`.
+pub fn capability_of(path: &Path) -> Option<Vec<u8>> {
+    let mut value = [0; 64];
+    let length = rustix::fs::lgetxattr(path, CAPABILITY, &mut value[..]).ok()?;
+    value.get(..length).map(<[u8]>::to_vec)
+}
+
 /// pacman's database and the filesystem.
 pub struct SystemInstalled {
     runner: Rc<dyn Runner>,
@@ -158,9 +165,7 @@ impl Installed for SystemInstalled {
     }
 
     fn capability(&self, path: &Path) -> Option<Vec<u8>> {
-        let mut value = [0; 64];
-        let length = rustix::fs::lgetxattr(path, CAPABILITY, &mut value[..]).ok()?;
-        value.get(..length).map(<[u8]>::to_vec)
+        capability_of(path)
     }
 
     fn install_script(&self, package: &str) -> Option<String> {

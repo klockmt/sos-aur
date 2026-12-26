@@ -37,6 +37,7 @@ use crate::traur::Traur;
 use crate::verdict::{Finding, Report, Severity};
 use crate::vetted::Vetted;
 use finding::{Found, Level, short};
+pub(crate) use installed::capability_of;
 use installed::{Installed, SystemInstalled};
 use links::Links;
 use pkginfo::{Declared, PkgInfo};
