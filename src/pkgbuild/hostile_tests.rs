@@ -92,3 +92,30 @@ fn a_return_does_not_hide_what_came_before_it() {
         "source=(evil)\ncase x in x) return ;; esac\nsource=(good)\n",
     ]);
 }
+
+#[test]
+fn printing_commands_cannot_write_variables_unseen() {
+    none_disagree(&[
+        "source=(good)\nprintf '-v' 'source[0]' evil\n",
+        "source=(good)\nprintf \"-v\" source evil\n",
+        "source=(good)\n_o=-v\nprintf $_o source evil\n",
+        "source=(good)\n_o=-v\nprintf \"$_o\" source evil\n",
+        "source=(good)\nprintf {-v,source} evil\n",
+        "source=(good)\nprintf '%n' source\n",
+        "source=(good)\nprintf 'a%-3n' source\n",
+        "source=(good)\nmsg '%n' source\n",
+        "source=(good)\nwarning \"%n\" source\n",
+        "source=(good)\n_f='%n'\nmsg2 \"$_f\" source\n",
+    ]);
+}
+
+#[test]
+fn an_export_is_applied_or_refused() {
+    none_disagree(&[
+        "source=(good)\nexport 'source=evil'\n",
+        "source=(good)\nexport \"source=evil\"\n",
+        "source=(good)\n_x=source=evil\nexport $_x\n",
+        "source=(good)\nexport source=evil\n",
+        "_a=evil\nexport _b={$_a,good}\nsource=($_b)\n",
+    ]);
+}

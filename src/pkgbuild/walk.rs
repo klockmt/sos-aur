@@ -2,9 +2,9 @@
 //! it. The grammar is closed: what it does not know might set what makepkg
 //! downloads, so the whole file is then unreadable.
 
-use super::lexer::{Lexer, Part, Token, Word};
+use super::lexer::{Lexer, Token, Word};
 use super::vars::{Assigned, Assignment, Value, Vars};
-use super::words::{assignment, function_header, is_pkgbuild_variable, only_globbing, plain};
+use super::words::{assignment, function_header, is_pkgbuild_variable, plain};
 use super::{Failure, unreadable};
 
 /// No real function has near this many `}` lines that do not end it.
@@ -46,11 +46,11 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn token(&mut self) -> Result<Token, Failure> {
+    pub(super) fn token(&mut self) -> Result<Token, Failure> {
         self.lexer.next().map_err(Failure::Unreadable)
     }
 
-    fn peek(&mut self) -> Result<Token, Failure> {
+    pub(super) fn peek(&mut self) -> Result<Token, Failure> {
         self.lexer.peek().map_err(Failure::Unreadable)
     }
 
@@ -137,7 +137,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn apply(&mut self, found: &Assignment, conditional: bool) -> Result<(), Failure> {
+    pub(super) fn apply(&mut self, found: &Assignment, conditional: bool) -> Result<(), Failure> {
         let name = &found.name;
         if !is_pkgbuild_variable(name) {
             return unreadable(format!(
@@ -156,7 +156,7 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
-    fn arguments(&mut self) -> Result<Vec<Word>, Failure> {
+    pub(super) fn arguments(&mut self) -> Result<Vec<Word>, Failure> {
         let mut words: Vec<Word> = Vec::new();
         loop {
             match self.peek()? {
@@ -173,77 +173,6 @@ impl<'a> Walker<'a> {
                     return unreadable("it redirects or pipes at top level".into());
                 }
                 _ => return Ok(words),
-            }
-        }
-    }
-
-    fn command(&mut self, name: &str, conditional: bool) -> Result<(), Failure> {
-        let words = self.arguments()?;
-        let first = words.first().and_then(|word| plain(word));
-        match name {
-            "true" | "echo" | "msg" | "msg2" | "warning" | "error" => Ok(()),
-            "printf" if !first.is_some_and(|option| option.starts_with("-v")) => Ok(()),
-            "shopt" if only_globbing(&words) => Ok(()),
-            "export" => self.export(&words, conditional),
-            ":" => self.defaults(&words),
-            _ => unreadable(format!("it runs {name} at top level")),
-        }
-    }
-
-    fn export(&mut self, words: &[Word], conditional: bool) -> Result<(), Failure> {
-        for word in words {
-            if let Some((mut found, value)) = assignment(word) {
-                found.value = Assigned::Word(value);
-                self.apply(&found, conditional)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// `: ${_name:=value}` sets a default; on any other name the environment
-    /// may decide.
-    fn defaults(&mut self, words: &[Word]) -> Result<(), Failure> {
-        let inner = words.iter().flatten().filter_map(|part| match part {
-            Part::Param { inner, .. } => inner.split_once(":=").or_else(|| inner.split_once('=')),
-            Part::Text { .. } => None,
-        });
-        for (name, default) in inner {
-            if !is_pkgbuild_variable(name)
-                && !name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
-            {
-                return unreadable(format!("it sets {name} at top level"));
-            }
-            let value = if name.starts_with('_') && !default.contains('$') {
-                Value::Scalar(default.into())
-            } else {
-                Value::Unknown(format!("${name} may come from the environment"))
-            };
-            if self.vars.get(name).is_none() {
-                self.vars.set(name, value);
-            }
-        }
-        Ok(())
-    }
-
-    /// Up to the closing bracket. Numeric comparisons and `-v` evaluate their
-    /// operands as code.
-    fn test(&mut self, open: &str) -> Result<(), Failure> {
-        let (close, evaluating): (_, &[&str]) = match open {
-            "[[" => (
-                "]]",
-                &["-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-v", "-R"],
-            ),
-            _ => ("]", &["-v", "-R"]),
-        };
-        loop {
-            match self.token()? {
-                Token::Word(word) if plain(&word) == Some(close) => return Ok(()),
-                Token::Word(word) if plain(&word).is_some_and(|w| evaluating.contains(&w)) => {
-                    return unreadable("a condition can run a command".into());
-                }
-                Token::Word(_) => {}
-                Token::Op("(" | ")" | "&&" | "||" | "<" | ">" | "|" | "\n") if open == "[[" => {}
-                other => return unreadable(format!("it has {other:?} in a condition")),
             }
         }
     }
