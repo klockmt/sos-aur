@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::accounts::Accounts;
-use super::item::Item;
+use super::fish;
+use super::item::{Content, Item, Kind};
 use super::keys::{self, Keys};
 use super::pacman::{Installed, Marker, Pacman};
 use super::places::{Layout, Subject, Watched};
@@ -57,6 +58,7 @@ impl Sources {
         let marker = self.pacman.marker();
         let watched = self.layout.watched();
         let mut walk = walked(&watched);
+        self.settle_fish(&mut walk.items);
         let installed = self.pacman.installed()?;
         let wanted = walk.items.keys().cloned().collect();
         let owners = self.pacman.owners(&installed, &wanted)?;
@@ -72,6 +74,22 @@ impl Sources {
             unchecked: walk.unchecked,
             marker,
         })
+    }
+
+    /// Its prompts write data there all the time.
+    fn settle_fish(&self, items: &mut BTreeMap<PathBuf, Item>) {
+        let Some(config) = &self.layout.config else {
+            return;
+        };
+        let path = config.join("fish/fish_variables");
+        let content = items.get_mut(&path).and_then(|item| match &mut item.kind {
+            Kind::File(content) => Some(content),
+            Kind::Link { file, .. } => file.as_mut(),
+            _ => None,
+        });
+        if let (Some(content), Ok(all)) = (content, text(&path)) {
+            *content = Content::Hash(Sha256::digest(fish::acting(&all)).into());
+        }
     }
 
     fn accounts(&self) -> Result<Accounts, String> {

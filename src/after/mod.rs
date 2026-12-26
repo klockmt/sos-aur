@@ -11,6 +11,7 @@ pub mod diff;
 #[cfg(test)]
 mod fake_system;
 pub mod finding;
+mod fish;
 pub mod item;
 pub mod keys;
 mod mtree;

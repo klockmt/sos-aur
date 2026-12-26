@@ -50,3 +50,15 @@ fn a_file_too_large_to_believe_is_not_read() {
     let error = system.sources().take().expect_err("too large");
     assert!(error.contains("more than"), "{error}");
 }
+
+#[test]
+fn a_prompt_writing_fish_variables_changes_nothing() {
+    let system = FakeSystem::new();
+    let file = "home/u/.config/fish/fish_variables";
+    system.write(file, "SETUVAR _tide_prompt_1:a\n");
+    let before = system.take();
+    system.write(file, "SETUVAR _tide_prompt_2:b\n");
+    assert_eq!(system.take().items, before.items);
+    system.append(file, "SETUVAR fish_user_paths:/tmp/x\n");
+    assert_ne!(system.take().items, before.items);
+}
