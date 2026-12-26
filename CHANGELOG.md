@@ -10,6 +10,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`-bin` and `-appimage` names, packaged formats, a platform in a file name,
   or nothing compiled for one architecture). Before the build it says where
   they come from and what that rests on, without calling anything official.
+  A file that anyone can put under a project's address (an attachment, a pull
+  request) is suspicious; one named only by a commit is noted as possibly a
+  fork's.
   The PKGBUILD is read as text, never run; one it cannot follow is suspicious,
   and so is a `.SRCINFO` that hides where it downloads from. An origin other
   than the one accepted before, or a changed signing key, is suspicious; on

@@ -3,6 +3,8 @@
 use std::fmt;
 use std::net::IpAddr;
 
+use super::shared::{Author, author};
+
 /// The account or host a file comes from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Place {
@@ -55,6 +57,8 @@ pub struct Url {
     pub host: String,
     pub path: Vec<String>,
     pub vcs: bool,
+    /// What follows `#`, which tells makepkg what to check out.
+    pub fragment: String,
     /// What makes the URL say one thing and fetch maybe another.
     pub odd: bool,
 }
@@ -74,11 +78,14 @@ pub fn parse(text: &str) -> Option<Url> {
     let path = segments(tail);
     let host = host_of(address);
     let odd = !user.is_empty() || host.is_empty() || rewritten(rest, tail, &path);
+    let after = rest.split_once('#').map_or("", |(_, fragment)| fragment);
+    let fragment = after.split('?').next().unwrap_or_default().into();
     Some(Url {
         scheme: scheme.into(),
         host,
         path,
         vcs,
+        fragment,
         odd,
     })
 }
@@ -175,6 +182,8 @@ pub enum Flaw {
     BareAddress,
     Shortener,
     Anyone,
+    /// An attachment or a pull request, on a project's own address.
+    Upload,
     Temporary,
     Punycode,
     Odd,
@@ -241,6 +250,7 @@ impl Url {
             (Flaw::BareAddress, host.parse::<IpAddr>().is_ok()),
             (Flaw::Shortener, SHORTENERS.contains(&host)),
             (Flaw::Anyone, under(host, &ANYONE)),
+            (Flaw::Upload, author(self) == Author::Anyone),
             (Flaw::Temporary, under(host, &TEMPORARY)),
             (Flaw::Punycode, punycode),
             (Flaw::Odd, self.odd),

@@ -232,3 +232,29 @@ fn a_missing_pkgbuild_is_not_silence() {
     let found = checked(&[(".SRCINFO", &srcinfo(URL))], "aa", Record::default());
     assert_eq!(found.ids(), ["origin-unreadable"]);
 }
+
+#[test]
+fn a_file_anyone_could_add_to_the_project_is_asked_about() {
+    let attached = "https://github.com/o/tool/files/123/tool.deb";
+    let files = [("PKGBUILD", &*pkgbuild(attached, "aa"))];
+    let found = checked(&files, "aa", Record::default());
+    assert_eq!(found.ids(), ["origin-upload"]);
+}
+
+#[test]
+fn a_bare_commit_is_noted_as_possibly_a_forks() {
+    let commit = "1a2b3c4d5e1a2b3c4d5e1a2b3c4d5e1a2b3c4d5e";
+    for url in [
+        format!("https://github.com/o/tool/archive/{commit}.tar.gz"),
+        format!("git+https://github.com/o/tool#commit={commit}"),
+    ] {
+        let files = [("PKGBUILD", &*pkgbuild(&url, "SKIP"))];
+        let found = checked(&files, "aa", Record::default());
+        assert_eq!(found.ids(), Vec::<&str>::new(), "{url}");
+        let notes = found.notes();
+        assert!(
+            notes.contains("anybody's fork of github.com/o/tool"),
+            "{notes}"
+        );
+    }
+}

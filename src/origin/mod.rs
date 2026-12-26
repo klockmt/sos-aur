@@ -9,6 +9,7 @@ pub mod history;
 pub mod identity;
 pub mod published;
 pub mod repeats;
+pub mod shared;
 pub mod url;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,7 @@ use finding::{note, suspicious};
 use github::Releases;
 use identity::Identity;
 use published::{Comparison, compare};
+use shared::{Author, author};
 use url::{Flaw, Place};
 
 const DAY: u64 = 24 * 60 * 60;
@@ -165,6 +167,7 @@ impl Origin {
             report.notices.extend(origin_note(identity));
         }
         self.hashes(fetched, report);
+        report.notices.extend(commits(fetched));
         report.notices.extend(signatures(fetched, identity));
     }
 
@@ -267,7 +270,7 @@ fn flaws(fetched: &[Download]) -> Vec<Finding> {
 }
 
 /// Finding id and what is said, in the order of `Flaw`.
-const FLAWS: [(&str, &str); 7] = [
+const FLAWS: [(&str, &str); 8] = [
     (
         "origin-unencrypted",
         "comes unencrypted and no strong checksum pins it",
@@ -275,6 +278,10 @@ const FLAWS: [(&str, &str); 7] = [
     ("origin-address", "comes from a bare IP address"),
     ("origin-shortener", "goes through a link shortener"),
     ("origin-anyone", "comes from a host where anyone can upload"),
+    (
+        "origin-upload",
+        "is an attachment or a pull request, which anyone can add to that project",
+    ),
     (
         "origin-temporary",
         "comes from a temporary or anonymous address",
@@ -338,6 +345,24 @@ fn replaced(file: &str, repo: &str) -> Notice {
         "{file} was added to the release of github.com/{repo} more than 7 days after it \
          was published"
     ))
+}
+
+/// A forge serves a fork's commits under the address of the project.
+fn commits(fetched: &[Download]) -> Vec<Notice> {
+    let mut named: BTreeMap<Place, Vec<&str>> = BTreeMap::new();
+    let forks = |d: &&Download| d.kind == Kind::Program && author(&d.url) == Author::MaybeFork;
+    for download in fetched.iter().filter(forks) {
+        let files = named.entry(download.url.place()).or_default();
+        files.push(download.file.as_str());
+    }
+    let said = named.into_iter().map(|(place, files)| {
+        note(format!(
+            "{}: named by a commit, which may come from anybody's fork of {place} or from a \
+             pull request nobody merged; the address does not show whose",
+            files.join(", ")
+        ))
+    });
+    said.collect()
 }
 
 /// makepkg verifies these itself, against keys the recipe chose.
