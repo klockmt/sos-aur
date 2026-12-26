@@ -49,6 +49,7 @@ fn refuses_what_could_run_set_or_stop() {
         "_a[x=1]",
         "_a[010]",
         "_a:x",
+        "_a:",
         "_a: -3",
         "_a:010",
         "_a:-${b:=c",

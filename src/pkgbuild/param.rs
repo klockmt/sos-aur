@@ -167,7 +167,8 @@ fn substring(range: &str) -> Option<Operator> {
         None => (range, None),
     };
     let start = match start {
-        "" => 0,
+        // `${x::3}` starts at 0; `${x:}` is an error, and bash drops the command.
+        "" if length.is_some() => 0,
         number => plain_number(number)?,
     };
     Some(Operator::Substring(start, length))
