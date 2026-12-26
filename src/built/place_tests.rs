@@ -42,6 +42,17 @@ fn places_have_their_levels() {
 }
 
 #[test]
+fn generators_under_etc_and_log_rotation_scripts_are_places_too() {
+    for path in [
+        "etc/systemd/system-environment-generators/a",
+        "etc/systemd/user-environment-generators/a",
+    ] {
+        assert_eq!(found(path), Some((Suspicious, "boot-script")), "{path}");
+    }
+    assert_eq!(found("etc/logrotate.d/a"), Some((Notice, "logrotate")));
+}
+
+#[test]
 fn links_of_the_system_are_followed() {
     for (stored, path) in [
         ("lib/systemd/system/a", "usr/lib/systemd/system/a"),

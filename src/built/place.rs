@@ -96,10 +96,11 @@ const REPOSITORY: Route = route(
     "changes what pacman reads",
     false,
 );
+const LOGROTATE: Route = route(Notice, "logrotate", "runs when logs are rotated", true);
 const BOOT_FILES: Route = route(Notice, "boot-files", "writes into /boot", false);
 
 /// Exact paths, and directories by their final slash.
-const PLACES: [(&str, Route); 60] = [
+const PLACES: [(&str, Route); 63] = [
     ("home/", HOME),
     ("root/", HOME),
     ("etc/ld.so.preload", PRELOAD),
@@ -128,6 +129,8 @@ const PLACES: [(&str, Route); 60] = [
     ("usr/lib/systemd/system-shutdown/", BOOT),
     ("etc/systemd/system-generators/", BOOT),
     ("etc/systemd/user-generators/", BOOT),
+    ("etc/systemd/system-environment-generators/", BOOT),
+    ("etc/systemd/user-environment-generators/", BOOT),
     ("usr/lib/NetworkManager/dispatcher.d/", DISPATCH),
     ("etc/NetworkManager/dispatcher.d/", DISPATCH),
     ("usr/lib/initcpio/post/", REBUILD),
@@ -154,6 +157,7 @@ const PLACES: [(&str, Route); 60] = [
     ("usr/share/fish/vendor_conf.d/", SHELL),
     ("etc/X11/xinit/xinitrc.d/", SHELL),
     ("etc/xdg/autostart/", AUTOSTART),
+    ("etc/logrotate.d/", LOGROTATE),
     ("usr/share/dbus-1/system-services/", DBUS),
     ("usr/lib/binfmt.d/", BINFMT),
     ("etc/binfmt.d/", BINFMT),
