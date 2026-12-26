@@ -49,8 +49,6 @@ pub fn read(
     Ok(parse(&text, root))
 }
 
-/// A line that cannot be understood is left out, so what it describes does not
-/// count as shipped.
 /// The entry a line describes; a `/set` line changes the defaults instead.
 fn parse_line(line: &[u8], defaults: &mut Shipped, root: &Path) -> Option<(PathBuf, Shipped)> {
     let mut words = line.split(|byte| *byte == b' ').filter(|w| !w.is_empty());
@@ -65,6 +63,8 @@ fn parse_line(line: &[u8], defaults: &mut Shipped, root: &Path) -> Option<(PathB
     Some((root.join(OsString::from_vec(name)), entry))
 }
 
+/// A line that cannot be understood is left out, so what it describes does not
+/// count as shipped.
 fn parse(text: &[u8], root: &Path) -> BTreeMap<PathBuf, Shipped> {
     let mut defaults = Shipped::default();
     let mut entries = BTreeMap::new();
