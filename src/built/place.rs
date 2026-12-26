@@ -166,6 +166,49 @@ const PLACES: [(&str, Route); 63] = [
     ("boot/", BOOT_FILES),
 ];
 
+/// Directories whose files are read for what they say (`rules`, `units`).
+const READ: [&str; 20] = [
+    "etc/udev/rules.d/",
+    "usr/lib/udev/rules.d/",
+    "etc/tmpfiles.d/",
+    "usr/lib/tmpfiles.d/",
+    "etc/sysusers.d/",
+    "usr/lib/sysusers.d/",
+    "etc/modprobe.d/",
+    "usr/lib/modprobe.d/",
+    "etc/sysctl.d/",
+    "usr/lib/sysctl.d/",
+    "etc/environment.d/",
+    "usr/lib/environment.d/",
+    "etc/systemd/",
+    "usr/lib/systemd/",
+    "etc/ld.so.conf.d/",
+    "usr/share/polkit-1/actions/",
+    "etc/pam.d/",
+    "usr/lib/pam.d/",
+    "etc/sysctl.conf",
+    "etc/ld.so.conf",
+];
+
+fn read_places() -> impl Iterator<Item = &'static str> {
+    let places = PLACES.iter().map(|(place, _)| *place);
+    places.chain(READ)
+}
+
+/// Whether something read is `directory` or lies below it.
+pub fn holds(directory: &str) -> bool {
+    let inside = format!("{directory}/");
+    read_places().any(|place| place.starts_with(&inside))
+}
+
+/// Whether `directory`, or something below it, is read.
+pub fn leads_to(directory: &str) -> bool {
+    let inside = format!("{directory}/");
+    read_places().any(|place| {
+        place.starts_with(&inside) || (place.ends_with('/') && inside.starts_with(place))
+    })
+}
+
 /// The first entry that fits, so the narrower places come first in the table.
 pub fn route_of(path: &str) -> Option<Route> {
     let fits = |place: &str| match place.ends_with('/') {

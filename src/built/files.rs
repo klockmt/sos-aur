@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 
 use super::finding::{Found, Level, content, short};
+use super::links::{Followed, is_link};
 use super::place::{self, Route};
 use super::privilege::Privilege;
 use super::rules::{self, Rule};
@@ -21,12 +22,22 @@ pub struct Run<'a> {
     pub referenced: BTreeSet<String>,
 }
 
-pub fn judge<'a>(entries: &'a [Entry], privilege: &Privilege<'_>, found: &mut Found) -> Run<'a> {
+/// Rights come from the members as stored; what runs, from what `followed`
+/// says programs see.
+pub fn judge<'a>(
+    entries: &'a [Entry],
+    followed: &'a Followed,
+    privilege: &Privilege<'_>,
+    found: &mut Found,
+) -> Run<'a> {
     let resolved: Vec<(String, &Entry)> = entries
         .iter()
+        .chain(&followed.copies)
         .map(|entry| (place::resolved(&entry.path), entry))
+        .filter(|(path, entry)| !(is_link(entry) && followed.replaced.contains(path)))
         .collect();
     privileges(entries, privilege, found);
+    not_followed(followed, found);
     let own = units::shipped(resolved.iter().map(|(path, _)| path.as_str()));
     let mut run = Run::default();
     for (path, entry) in &resolved {
@@ -34,7 +45,7 @@ pub fn judge<'a>(entries: &'a [Entry], privilege: &Privilege<'_>, found: &mut Fo
         if entry.kind == Kind::Directory || entry.path.starts_with('.') {
             continue;
         }
-        let runs = member(path, entry, linked(path, entry, &resolved), found);
+        let runs = member(path, entry, found);
         if units::judge(&Unit { path, entry }, &own, &resolved, found) || runs {
             take(path, entry, &mut run);
         }
@@ -58,19 +69,20 @@ fn privileges(entries: &[Entry], privilege: &Privilege<'_>, found: &mut Found) {
     }
 }
 
-/// The member of the archive a link leads to, when its text was kept.
-fn linked<'a>(path: &str, entry: &Entry, resolved: &[(String, &'a Entry)]) -> Option<&'a Entry> {
-    if entry.kind != Kind::Symlink {
-        return None;
+fn not_followed(followed: &Followed, found: &mut Found) {
+    for (path, link) in &followed.leaving {
+        let what = "links a place that is read to something outside the package";
+        let evidence = format!("-> {}", short(link));
+        found.add(Level::Suspicious, "link-outside", what, path, &evidence);
     }
-    let target = target(path, &entry.link)?;
-    let mut members = resolved.iter().filter(|(path, _)| *path == target);
-    let kept = members.find(|(_, entry)| entry.text.is_some());
-    kept.map(|(_, entry)| *entry)
+    if let Some(path) = &followed.cut {
+        let what = "has more linked files than are read, from";
+        found.add(Level::Suspicious, "unread-limit", what, path, "");
+    }
 }
 
 /// Where one file is and what it says. Returns whether traur should read it.
-fn member(path: &str, entry: &Entry, behind: Option<&Entry>, found: &mut Found) -> bool {
+fn member(path: &str, entry: &Entry, found: &mut Found) -> bool {
     if let Some(why) = place::unusual(&entry.path) {
         let evidence = content(entry);
         found.add(
@@ -82,8 +94,7 @@ fn member(path: &str, entry: &Entry, behind: Option<&Entry>, found: &mut Found) 
         );
     }
     let routed = place::route_of(path).is_some_and(|route| placed(&route, path, entry, found));
-    let said = behind.unwrap_or(entry);
-    let ruled = rules::rule_of(path).is_some_and(|rule| read(rule, path, said, found));
+    let ruled = rules::rule_of(path).is_some_and(|rule| read(rule, path, entry, found));
     routed || ruled || is_dkms(path)
 }
 
@@ -195,7 +206,7 @@ fn dkms_name(path: &str) -> Option<&str> {
     (!directory.contains('/')).then_some(name)
 }
 
-fn is_dkms(path: &str) -> bool {
+pub fn is_dkms(path: &str) -> bool {
     dkms_name(path).is_some()
 }
 

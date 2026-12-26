@@ -13,7 +13,8 @@ fn judged(entries: &[Entry]) -> Judged {
     let privilege = Privilege {
         installed: &FakeInstalled::default(),
     };
-    let run = judge(entries, &privilege, &mut found);
+    let followed = crate::built::links::Links::new(entries).follow();
+    let run = judge(entries, &followed, &privilege, &mut found);
     Judged {
         scripts: run.scripts.iter().map(|entry| entry.path.clone()).collect(),
         referenced: run.referenced.into_iter().collect(),

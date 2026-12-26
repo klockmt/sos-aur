@@ -16,7 +16,7 @@ const NAMED: usize = 3;
 const SHOWN: usize = 160;
 
 /// What a route or a rule wants said.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
     Notice,
     Suspicious,

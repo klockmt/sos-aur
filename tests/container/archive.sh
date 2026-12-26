@@ -44,6 +44,8 @@ publish_kinds() {
         "$(put $units/k.service); $(points $units/multi-user.target.wants/k.service ../k.service)"
         "$(text usr/lib/systemd/system-preset/90-k.preset 'enable k.service')"
         "$(text usr/share/libalpm/hooks/k.hook "$hook")"
+        # pacman reads a hooks directory that is a link.
+        "$(points etc/pacman.d/hooks /usr/share/k-hooks); $(text usr/share/k-hooks/l.hook "$hook")"
         "$(put usr/lib/modules/6.1.0-arch1/extramodules/k.ko.zst)"
         "$(text usr/src/k-1.0/dkms.conf 'PACKAGE_NAME=k')"
         "$(text usr/lib/udev/rules.d/90-k.rules 'ACTION==\"add\", RUN+=\"/usr/bin/true\"')"
@@ -72,6 +74,7 @@ expect_each_kind() {
         '[enabled-unit] kinds: enables a service by itself: usr/lib/systemd/system/multi-user.target.wants/k.service' \
         '[preset] kinds: enables services by preset: usr/lib/systemd/system-preset/90-k.preset' \
         '[pacman-hook] kinds: adds a pacman hook: usr/share/libalpm/hooks/k.hook' \
+        '[pacman-hook] kinds: adds a pacman hook: etc/pacman.d/hooks/l.hook' \
         'Exec = /usr/bin/true --hook-one, sha256' \
         '[kernel-module] kinds: ships kernel modules: usr/lib/modules/*/extramodules/k.ko.zst' \
         '[dkms] kinds: builds a kernel module with DKMS: usr/src/k-*/dkms.conf' \

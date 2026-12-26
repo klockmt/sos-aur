@@ -23,8 +23,20 @@ pub fn in_systemd(path: &str) -> bool {
 }
 
 /// What is left of `path` below a unit directory.
-fn below(path: &str) -> Option<&str> {
+pub fn below(path: &str) -> Option<&str> {
     DIRECTORIES.iter().find_map(|dir| path.strip_prefix(dir))
+}
+
+/// Whether a link at `path` pulls its unit in by being there.
+pub fn enables(path: &str) -> bool {
+    let parent = below(path).and_then(|rest| rest.rsplit_once('/'));
+    parent.is_some_and(|(directory, _)| ENABLING.iter().any(|end| directory.ends_with(end)))
+}
+
+/// Whether `path` is named as a directory whose members act on a unit.
+pub fn holds_units(path: &str) -> bool {
+    let ends = ENABLING.iter().chain(&[".d"]);
+    below(path).is_some() && ends.copied().any(|end| path.ends_with(end))
 }
 
 /// The names of the units a package ships.

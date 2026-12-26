@@ -8,6 +8,7 @@ mod finding;
 #[cfg(test)]
 mod fixture;
 mod installed;
+mod links;
 mod pkginfo;
 mod place;
 mod privilege;
@@ -24,7 +25,7 @@ use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
 
-use crate::archive::{self, Contents, Failure};
+use crate::archive::{self, Contents, Entry, Failure};
 use crate::checks::{ArchiveCheck, Built, CheckError};
 use crate::listing;
 use crate::runner::Runner;
@@ -32,6 +33,7 @@ use crate::traur::Traur;
 use crate::verdict::{Finding, Report, Severity};
 use finding::{Found, Level, short};
 use installed::{Installed, SystemInstalled};
+use links::Links;
 use pkginfo::{Declared, PkgInfo};
 use privilege::Privilege;
 use referenced::Referenced;
@@ -81,9 +83,12 @@ impl BuiltArchives {
     fn contents(&self, path: &Path, contents: &Contents, found: &mut Found) {
         let installed = self.installed.as_ref();
         let privilege = Privilege { installed };
-        let run = files::judge(&contents.entries, &privilege, found);
+        let again = self.behind_links(path, contents, found);
+        let entries = again.as_ref().unwrap_or(&contents.entries);
+        let followed = Links::new(entries).follow();
+        let run = files::judge(entries, &followed, &privilege, found);
         let mut scripts = Scripts::new(&self.traur, installed);
-        let installs = contents.entries.iter().filter(|e| e.path == ".INSTALL");
+        let installs = entries.iter().filter(|e| e.path == ".INSTALL");
         for entry in installs.clone() {
             scripts.install(entry, found);
         }
@@ -95,6 +100,26 @@ impl BuiltArchives {
         let referenced = Referenced::of(installs, &run.scripts, run.referenced);
         let runner = self.runner.as_ref();
         referenced::scan(&referenced, path, contents, runner, &mut scripts, found);
+    }
+
+    /// The members read once more when a link stands for one whose text was not
+    /// kept the first time.
+    fn behind_links(
+        &self,
+        path: &Path,
+        contents: &Contents,
+        found: &mut Found,
+    ) -> Option<Vec<Entry>> {
+        let sources = Links::new(&contents.entries).follow().sources;
+        if sources.iter().all(|source| wanted(source)) {
+            return None;
+        }
+        let both = |member: &str| wanted(member) || sources.contains(&place::resolved(member));
+        let again = archive::read(path, self.runner.as_ref(), &both);
+        if again.failure.is_some() && contents.failure.is_none() {
+            found.push(unread(&found.package, "it could not be read a second time"));
+        }
+        Some(again.entries)
     }
 }
 
