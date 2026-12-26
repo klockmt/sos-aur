@@ -63,6 +63,7 @@ publish_kinds() {
     printf -v body '%s; ' "${parts[@]}"
     publish kinds 1
     recipe_adds kinds 'provides=(sudo)'
+    recipe_adds kinds 'conflicts=("mkinitcpio<38")'
     recipe_adds kinds "package() { cd \"\$pkgdir\"; $body}"
 }
 
@@ -88,6 +89,7 @@ expect_each_kind() {
         '[claims-system-package] kinds: claims the place of a system package: kinds'; do
         expect_output "$line"
     done
+    expect_output 'a version of a system package that is not installed: mkinitcpio<38'
     local near
     for near in n.service n-plain 91-n.rules n.policy n.conf; do
         expect_no_output "$near"

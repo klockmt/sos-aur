@@ -78,7 +78,7 @@ impl BuiltArchives {
             base: built.package_base,
             names: built.declared,
         };
-        pkginfo::judge(&info, &declared, &mut found);
+        pkginfo::judge(&info, &declared, self.installed.as_ref(), &mut found);
         self.contents(path, &contents, built.vetted, &mut found);
         found.report()
     }

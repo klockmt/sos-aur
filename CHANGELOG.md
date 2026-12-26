@@ -76,6 +76,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - What traur said about an install script at the recipe stage is not asked
   again when the built archive holds that very file.
+- A versioned `conflict` with a system package is only noted when the installed
+  version does not match it.
 
 ### Security
 

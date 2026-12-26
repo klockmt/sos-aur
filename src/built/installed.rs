@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::package_name;
-use crate::runner::{Call, Runner};
+use crate::runner::{Call, Output, Runner};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CAPABILITY: &str = "security.capability";
@@ -31,6 +31,9 @@ pub trait Installed {
     fn capability(&self, path: &Path) -> Option<Vec<u8>>;
     /// The install script pacman keeps for `package`.
     fn install_script(&self, package: &str) -> Option<String>;
+    /// Whether an installed package, or what one provides, matches
+    /// `dependency`, such as `linux<6`. `None` when pacman cannot tell.
+    fn satisfies(&self, dependency: &str) -> Option<bool>;
 }
 
 /// pacman's database and the filesystem.
@@ -57,10 +60,14 @@ impl SystemInstalled {
     }
 
     fn pacman(&self, operation: &str, name: &str) -> Option<String> {
+        let output = self.run(operation, name)?;
+        (output.status == 0).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn run(&self, operation: &str, name: &str) -> Option<Output> {
         let mut call = Call::new("pacman", [operation, "--", name], TIMEOUT);
         call.env = vec![("LC_ALL".into(), Some("C".into()))];
-        let output = self.runner.run(&call).ok()?;
-        (output.status == 0).then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        self.runner.run(&call).ok()
     }
 
     fn package(&self, name: &str) -> Option<Package> {
@@ -120,6 +127,15 @@ impl Installed for SystemInstalled {
             .join("local")
             .join(format!("{package}-{version}"));
         fs::read_to_string(directory.join("install")).ok()
+    }
+
+    fn satisfies(&self, dependency: &str) -> Option<bool> {
+        // `-T` leaves with 127 for what nothing installed matches.
+        match self.run("-T", dependency)?.status {
+            0 => Some(true),
+            127 => Some(false),
+            _ => None,
+        }
     }
 }
 

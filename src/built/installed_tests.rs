@@ -77,3 +77,17 @@ fn reads_the_bits_of_a_file_and_no_link() {
     assert_eq!(installed.capability(&file), None);
     assert_eq!(installed.status(&dir.path().join("none")), None);
 }
+
+#[test]
+fn pacman_says_whether_a_versioned_dependency_is_met() {
+    for (reply, met) in [
+        (answer(0, ""), Some(true)),
+        (answer(127, "bash<1\n"), Some(false)),
+        (answer(1, ""), None),
+        (Err("pacman is not installed".into()), None),
+    ] {
+        let (installed, runner) = installed(vec![reply], Path::new("/nowhere"));
+        assert_eq!(installed.satisfies("bash<1"), met);
+        assert_eq!(runner.calls()[0].args, ["-T", "--", "bash<1"]);
+    }
+}

@@ -15,6 +15,8 @@ pub struct FakeInstalled {
     pub uid: u64,
     pub capability: Option<Vec<u8>>,
     pub script: Option<&'static str>,
+    /// What pacman says of any versioned dependency.
+    pub met: Option<bool>,
 }
 
 impl Installed for FakeInstalled {
@@ -36,6 +38,10 @@ impl Installed for FakeInstalled {
 
     fn install_script(&self, _package: &str) -> Option<String> {
         self.script.map(String::from)
+    }
+
+    fn satisfies(&self, _dependency: &str) -> Option<bool> {
+        self.met
     }
 }
 

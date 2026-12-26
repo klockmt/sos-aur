@@ -1,5 +1,5 @@
 use super::*;
-use crate::built::fixture::file;
+use crate::built::fixture::{FakeInstalled, file};
 use crate::verdict::Report;
 
 fn info(text: &str) -> PkgInfo {
@@ -12,7 +12,26 @@ fn judged(text: &str, names: &[String]) -> Report {
         base: "base",
         names,
     };
-    judge(&info(text), &declared, &mut found);
+    judge(
+        &info(text),
+        &declared,
+        &FakeInstalled::default(),
+        &mut found,
+    );
+    found.report()
+}
+
+fn judged_where(text: &str, met: Option<bool>) -> Report {
+    let mut found = Found::new("pkg");
+    let declared = Declared {
+        base: "base",
+        names: &[],
+    };
+    let installed = FakeInstalled {
+        met,
+        ..FakeInstalled::default()
+    };
+    judge(&info(text), &declared, &installed, &mut found);
     found.report()
 }
 
@@ -69,5 +88,27 @@ fn claiming_a_system_package_under_another_name_is_asked_about() {
     ] {
         let report = judged(&format!("pkgname = {name}\n{claim}\n"), &[]);
         assert_eq!(!report.findings.is_empty(), asked, "{name} {claim}");
+    }
+}
+
+#[test]
+fn a_conflict_with_a_version_that_is_not_installed_is_only_noted() {
+    let text = |claim: &str| format!("pkgname = editor\n{claim}\n");
+    for claim in ["conflict = mkinitcpio<38", "conflict = glibc>=99"] {
+        let noted = judged_where(&text(claim), Some(false));
+        assert_eq!(noted.findings, [], "{claim}");
+        assert_eq!(noted.notices.len(), 1, "{claim}");
+        for met in [Some(true), None] {
+            assert_eq!(judged_where(&text(claim), met).findings.len(), 1, "{claim}");
+        }
+    }
+    // Without a version, or as anything but a conflict, it is asked about.
+    for claim in [
+        "conflict = mkinitcpio",
+        "provides = mkinitcpio=1",
+        "replaces = mkinitcpio<38",
+    ] {
+        let asked = judged_where(&text(claim), Some(false));
+        assert_eq!(asked.findings.len(), 1, "{claim}");
     }
 }

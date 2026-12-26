@@ -2,6 +2,7 @@
 //! aside, and the last name wins.
 
 use super::finding::{Found, Level};
+use super::installed::Installed;
 use crate::archive::Entry;
 
 /// Packages the system stands on. A package of another name that claims one of
@@ -108,14 +109,19 @@ pub fn faults(info: &PkgInfo, listed: Option<&str>) -> Option<String> {
     }
 }
 
-pub fn judge(info: &PkgInfo, declared: &Declared<'_>, found: &mut Found) {
+pub fn judge(
+    info: &PkgInfo,
+    declared: &Declared<'_>,
+    installed: &dyn Installed,
+    found: &mut Found,
+) {
     let Some(name) = info.names.last() else {
         return;
     };
     if !declared.holds(name) {
         undeclared(name, declared, found);
     }
-    claims(info, name, found);
+    claims(info, name, installed, found);
 }
 
 fn undeclared(name: &str, declared: &Declared<'_>, found: &mut Found) {
@@ -131,13 +137,19 @@ fn undeclared(name: &str, declared: &Declared<'_>, found: &mut Found) {
 }
 
 /// `foo` and `foo-git` may both stand for `foo`; others are asked about.
-fn claims(info: &PkgInfo, name: &str, found: &mut Found) {
-    let claimed: Vec<String> = info
-        .claims
-        .iter()
-        .filter(|(_, value)| takes_place(name, value))
-        .map(|(key, value)| format!("{key} = {value}"))
-        .collect();
+fn claims(info: &PkgInfo, name: &str, installed: &dyn Installed, found: &mut Found) {
+    let mut claimed = Vec::new();
+    for (key, value) in &info.claims {
+        if !takes_place(name, value) {
+            continue;
+        }
+        if key == "conflict" && absent(value, installed) {
+            let what = "conflicts with a version of a system package that is not installed";
+            found.notice("claims-system-package", what, value);
+            continue;
+        }
+        claimed.push(format!("{key} = {value}"));
+    }
     if claimed.is_empty() {
         return;
     }
@@ -150,6 +162,11 @@ fn claims(info: &PkgInfo, name: &str, found: &mut Found) {
         name,
         &evidence,
     );
+}
+
+/// Whether `value` names versions of which none is installed.
+fn absent(value: &str, installed: &dyn Installed) -> bool {
+    value.contains(['<', '>', '=']) && installed.satisfies(value) == Some(false)
 }
 
 fn takes_place(name: &str, value: &str) -> bool {
