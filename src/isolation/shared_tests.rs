@@ -132,3 +132,58 @@ fn links_and_second_names_are_not_published() {
     assert!(shared.publish(&listed, &[]).is_err());
     assert!(!listed[0].exists());
 }
+
+/// Leaves an archive of `good` in its staging, as a build does.
+fn staged(tree: &Tree) -> (Shared, PathBuf) {
+    let shared = tree.with_package_dir();
+    fs::write(
+        tree.path("packages/sos-aur/good/good-1-1-any.pkg.tar.zst"),
+        "new",
+    )
+    .expect("write");
+    (shared, tree.path("packages/good-1-1-any.pkg.tar.zst"))
+}
+
+fn published_by(tree: &Tree, base: &str) {
+    let owners = tree.path("packages/sos-aur/.owners");
+    fs::create_dir_all(&owners).expect("owners");
+    fs::write(owners.join("good-1-1-any.pkg.tar.zst"), base).expect("owner");
+}
+
+#[test]
+fn another_packages_archive_is_neither_replaced_nor_taken() {
+    let tree = Tree::new();
+    let (shared, target) = staged(&tree);
+    published_by(&tree, "other");
+    fs::write(&target, "old").expect("write");
+    let listed = [target.clone()];
+    assert!(shared.claim(&listed).is_err());
+    assert!(shared.publish(&listed, &[]).is_err());
+    assert_eq!(fs::read_to_string(&target).expect("kept"), "old");
+}
+
+#[test]
+fn a_listed_archive_becomes_the_packages_own() {
+    let tree = Tree::new();
+    let shared = tree.with_package_dir();
+    let target = tree.path("packages/good-1-1-any.pkg.tar.zst");
+    let owner = tree.path("packages/sos-aur/.owners/good-1-1-any.pkg.tar.zst");
+    shared
+        .claim(std::slice::from_ref(&target))
+        .expect("missing");
+    assert!(!owner.exists(), "a name is not reserved by listing it");
+    fs::write(&target, "from before").expect("write");
+    shared.claim(&[target]).expect("claim");
+    assert_eq!(fs::read_to_string(owner).expect("owner"), "good");
+}
+
+#[test]
+fn the_record_of_a_removed_archive_is_taken_over() {
+    let tree = Tree::new();
+    let (shared, target) = staged(&tree);
+    published_by(&tree, "other");
+    shared
+        .publish(std::slice::from_ref(&target), &[])
+        .expect("publish");
+    assert_eq!(fs::read_to_string(&target).expect("published"), "new");
+}

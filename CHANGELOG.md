@@ -16,7 +16,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   type during a build does not reach it.
 - Directories that makepkg.conf shares between packages (PKGDEST, SRCDEST,
   LOGDEST and the like) get a `sos-aur/<base>` part per package, and only the
-  listed, declared archives of a build move to PKGDEST.
+  listed, declared archives of a build move to PKGDEST. A package cannot
+  replace, or have installed as its own, an archive another one made.
 - Signing packages (`sign` in BUILDENV, `--sign`) is refused: it would put your
   private key within the recipe's reach. Source signatures (`validpgpkeys`)
   are verified with a copy of just those public keys.

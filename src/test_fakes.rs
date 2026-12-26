@@ -39,6 +39,8 @@ pub struct FakeMakepkg {
     pub listing: Vec<u8>,
     pub calls: Vec<String>,
     pub package_dir: PathBuf,
+    /// The listed archive that belongs to another package.
+    pub foreign: Option<PathBuf>,
     /// The archives it was asked to publish, call after call.
     pub published: Vec<PathBuf>,
 }
@@ -63,6 +65,14 @@ impl Makepkg for FakeMakepkg {
 
     fn package_dir(&mut self) -> io::Result<PathBuf> {
         Ok(self.package_dir.clone())
+    }
+
+    fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()> {
+        let foreign = self.foreign.as_ref().filter(|path| listed.contains(path));
+        match foreign {
+            Some(path) => Err(io::Error::other(format!("{} is not ours", path.display()))),
+            None => Ok(()),
+        }
     }
 
     fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()> {

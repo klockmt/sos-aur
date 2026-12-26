@@ -20,6 +20,9 @@ pub trait Makepkg {
     /// The directory the archives of the last call go to.
     fn package_dir(&mut self) -> io::Result<PathBuf>;
 
+    /// Refuses a listed archive that another package made.
+    fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()>;
+
     /// Puts what the last call built for `listed` where paru reads it.
     fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()>;
 }
@@ -84,6 +87,10 @@ impl Makepkg for SystemMakepkg<'_> {
 
     fn package_dir(&mut self) -> io::Result<PathBuf> {
         Ok(self.shared()?.package_dir.clone())
+    }
+
+    fn claim(&mut self, listed: &[PathBuf]) -> io::Result<()> {
+        self.shared()?.claim(listed)
     }
 
     fn publish(&mut self, listed: &[PathBuf]) -> io::Result<()> {

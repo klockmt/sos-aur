@@ -312,6 +312,16 @@ fn a_listed_file_outside_the_package_directory_rejects() {
 }
 
 #[test]
+fn a_listed_archive_of_another_package_rejects_before_it_is_read() {
+    let mut run = Run::new(None, None);
+    run.built();
+    run.makepkg.foreign = Some(run.home.path().join("pkg-1-1-any.tar"));
+    assert_eq!(run.call(LIST), 1);
+    assert!(run.stdout.is_empty());
+    assert_eq!(run.archive.runs.get(), 0);
+}
+
+#[test]
 fn a_linked_archive_or_signature_rejects_and_leaves_the_clone() {
     for name in ["pkg-1-1-any.tar", "pkg-1-1-any.tar.sig"] {
         let mut run = Run::new(None, None);

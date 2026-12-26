@@ -34,7 +34,7 @@ readonly scenarios=(
     real_answer_across_updates real_answer_after_a_download
     isolation_proc_pipe isolation_background isolation_other_build
     isolation_home isolation_git isolation_recipe_files isolation_linked_archive
-    isolation_keystrokes isolation_interrupt
+    isolation_keystrokes isolation_interrupt isolation_other_claim
     build_c_program build_split build_git_version build_aur_dependency
     build_cached build_private_home build_shared_directories build_signed_source
     build_failing_recipe build_rustup_home build_version_stamp

@@ -203,6 +203,7 @@ impl Gate<'_> {
         if status == 0 {
             let archives = listing::parse(&listed).map_err(io::Error::other)?;
             self.expect_in_package_dir(&archives)?;
+            self.makepkg.claim(&archives)?;
             self.session.record_listing(package.dir, &listed)?;
             if !self.inspect(package, &existing(package.dir, &archives)?)? {
                 return Ok(REJECTED);

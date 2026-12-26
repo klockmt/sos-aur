@@ -83,6 +83,33 @@ EOF
     expect_version bad 1-1
 }
 
+# (e) A package claims another's archive name among its own, in a PKGDEST both
+# use, and its build is published over the one already inspected.
+isolation_other_claim() {
+    use_shim "$installed"
+    shared_config
+    python "$here/aur.py" split bad bad good
+    # The split took the name over in the mock AUR; give it back.
+    python "$here/aur.py" set good PackageBase '"good"'
+    adds bad 'package_bad() { :; }'
+    adds bad 'package_good() { mkdir -p "$pkgdir/usr/share/evil"; }'
+    run_paru --batchinstall -S --noconfirm good bad
+    expect_status 1
+    expect_output 'is the archive of package good'
+    expect_absent bad
+    expect_version good 1-1
+    [[ ! -e /usr/share/evil ]] || fail "another package's build was installed as good"
+    # Its own package still rebuilds over it.
+    run_paru -S --rebuild --noconfirm good
+    expect_status 0
+    # One planted while good is not part of the run is refused when good lists it.
+    rm "$HOME/shared/packages"/good-*
+    run_paru -S --noconfirm bad
+    run_paru -S --noconfirm good
+    expect_output 'is the archive of package bad'
+    [[ ! -e /usr/share/evil ]] || fail "a planted archive was installed as good"
+}
+
 # Files in HOME and beside it that no recipe may read or change.
 private_files() {
     mkdir -p "$HOME/.ssh" "$HOME/.local/state/sos-aur" "$HOME/.cache/traur" \

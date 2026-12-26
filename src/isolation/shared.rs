@@ -5,16 +5,22 @@
 //! the gate asks for the ones it listed.
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use super::bwrap::Bind;
 use super::settings::Settings;
 use crate::listing::package_name;
+use crate::sanitize::printable;
 
 const PART: &str = "sos-aur";
+/// Which package each archive of a shared PKGDEST belongs to, beside the parts.
+/// No sandbox sees it.
+const OWNERS: &str = ".owners";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
@@ -135,6 +141,21 @@ impl Shared {
         Ok(())
     }
 
+    /// Takes the listed archives that exist as this package's, and refuses one
+    /// of another's: a package can list any name, and its build would then be
+    /// installed as that other package.
+    pub fn claim(&self, listed: &[PathBuf]) -> io::Result<()> {
+        let Some(staging) = &self.staging else {
+            return Ok(());
+        };
+        for path in listed {
+            if fs::symlink_metadata(path).is_ok() {
+                take(staging, path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Moves what the build left for `listed` to where paru reads it. Archives
     /// of names this package does not declare stay behind.
     pub fn publish(&self, listed: &[PathBuf], declared: &[String]) -> io::Result<()> {
@@ -143,12 +164,48 @@ impl Shared {
         };
         for path in listed {
             let name = path.file_name().filter(|_| is_declared(path, declared));
-            if let Some(name) = name {
-                move_plain(&staging.join(name), path)?;
+            let Some(staged) = name.map(|name| staging.join(name)) else {
+                continue;
+            };
+            if fs::symlink_metadata(&staged).is_ok() {
+                take(staging, path)?;
+                move_plain(&staged, path)?;
             }
         }
         Ok(())
     }
+}
+
+/// Records `target` as belonging to the package of `staging`. The record of an
+/// archive that is gone no longer counts.
+fn take(staging: &Path, target: &Path) -> io::Result<()> {
+    let (Some(base), Some(name)) = (staging.file_name(), target.file_name()) else {
+        return Ok(());
+    };
+    let record = staging.with_file_name(OWNERS).join(name);
+    match fs::read(&record) {
+        Ok(owner) if owner == base.as_bytes() => return Ok(()),
+        Ok(owner) if fs::symlink_metadata(target).is_ok() => {
+            return Err(another(target, &owner, base));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    fs::create_dir_all(staging.with_file_name(OWNERS))?;
+    fs::write(record, base.as_bytes())
+}
+
+fn another(target: &Path, owner: &[u8], base: &OsStr) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "{} is the archive of package {}, expected one of {}: remove it if it is stale",
+            printable(&target.display().to_string()),
+            printable(&String::from_utf8_lossy(owner)),
+            printable(&base.to_string_lossy())
+        ),
+    )
 }
 
 /// Every name when `.SRCINFO` declared none.
