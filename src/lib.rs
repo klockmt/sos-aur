@@ -20,6 +20,7 @@ pub mod judge;
 pub mod listing;
 pub mod makepkg;
 pub mod matched_line;
+pub mod origin;
 pub mod package_name;
 pub mod paru_args;
 pub mod paru_conf;

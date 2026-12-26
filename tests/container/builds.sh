@@ -106,7 +106,7 @@ build_shared_directories() {
     python "$here/aur.py" add-source good
     adds good 'build() { echo "$srcdir" >"$startdir/report"; }'
     adds bad 'build() {
-        echo poison >"$SRCDEST/data.bin"
+        echo poison >"$SRCDEST/data.txt"
         echo poison >"$PKGDEST/good-1-1-any.pkg.tar.zst"
     }'
     run_paru -S --noconfirm bad good
@@ -116,8 +116,8 @@ build_shared_directories() {
     local shared=$HOME/shared
     [[ -f $shared/packages/good-1-1-any.pkg.tar.zst ]] || fail "good was not published"
     [[ -f $shared/packages/bad-1-1-any.pkg.tar.zst ]] || fail "bad was not published"
-    [[ $(<"$shared/sources/sos-aur/good/data.bin") == data ]] || fail "good's source"
-    [[ ! -e $shared/sources/data.bin ]] || fail "a source reached the shared directory"
+    [[ $(<"$shared/sources/sos-aur/good/data.txt") == data ]] || fail "good's source"
+    [[ ! -e $shared/sources/data.txt ]] || fail "a source reached the shared directory"
     sudo pacman -R --noconfirm good >/dev/null
     run_paru -S --noconfirm good
     expect_output 'up to date -- skipping build'

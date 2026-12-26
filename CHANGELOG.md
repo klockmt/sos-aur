@@ -6,6 +6,24 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Download origin check for recipes that install programs built elsewhere
+  (`-bin` and `-appimage` names, packaged formats, a platform in a file name,
+  or nothing compiled for one architecture). Before the build it says where
+  they come from and what that rests on, without calling anything official.
+  The PKGBUILD is read as text, never run; one it cannot follow is suspicious,
+  and so is a `.SRCINFO` that hides where it downloads from. An origin other
+  than the one accepted before, or a changed signing key, is suspicious; on
+  first install so is a download outside the repository `url=` names, one that
+  contradicts an Arch package, one the recipe took up less than 90 days ago, or
+  one of a package less than 30 days in the AUR, unless an Arch package's own
+  URL covers it.
+- A file attached to a GitHub release is compared with the SHA-256 GitHub
+  publishes for it: equal is a note, different is dangerous, a release without
+  the file is suspicious, and no answer is suspicious and not remembered. Files
+  from elsewhere, older uploads and recipes without `sha256sums` are noted as
+  not compared. Only `api.github.com` is asked, once per release, with no
+  redirects and no token.
+
 - Build isolation: every makepkg call runs inside `bwrap`, now required. Recipe
   code sees the system directories read-only, its clone with a blank repository
   in place of `.git`, and a private HOME that the calls of one package share for one run; not your files,

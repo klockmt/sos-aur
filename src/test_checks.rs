@@ -3,7 +3,8 @@
 //!
 //! SOSAUR_TEST_RECIPE and SOSAUR_TEST_ARCHIVE hold `base:kind` words, kind
 //! being suspicious, dangerous, notice or error. SOSAUR_TEST_EVENTS, if set,
-//! receives one line per check run.
+//! receives one line per check run. SOSAUR_TEST_FORGE stands in for GitHub's
+//! API, on this machine.
 
 use std::env;
 use std::fs::OpenOptions;
@@ -16,6 +17,10 @@ use crate::listing::package_name;
 use crate::verdict::{Finding, Notice, Report, Severity};
 
 struct Forced;
+
+pub fn forge_api() -> Option<String> {
+    env::var("SOSAUR_TEST_FORGE").ok()
+}
 
 /// Where the recipes of the container tests leave their markers, visible inside
 /// the sandbox of a test build.

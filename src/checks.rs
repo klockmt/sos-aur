@@ -3,6 +3,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::origin::repeats;
 use crate::verdict::{Finding, Report, Severity};
 use crate::vetted::Vetted;
 
@@ -57,11 +58,13 @@ pub struct Checks {
 
 impl Checks {
     pub fn recipe_report(&self, recipe: &Recipe<'_>) -> Report {
-        collect(
+        let mut report = collect(
             self.recipe
                 .iter()
                 .map(|check| (check.name(), check.check(recipe))),
-        )
+        );
+        repeats::drop_repeated(&mut report);
+        report
     }
 
     pub fn archive_report(&self, built: &Built<'_>) -> Report {

@@ -15,10 +15,16 @@ aur.py edit NAME OLD NEW       (in the PKGBUILD)
 aur.py bump NAME VERSION       (pkgver, and pkgrel becomes 2)
 aur.py upstream NAME           (a source repository: tag v1.0, two commits after)
 aur.py srcinfo NAME LINE       (one more field of the package base)
+aur.py prebuilt NAME VERSION URL [URL-SHOWN]   (a readable recipe that downloads
+                                               one file; .SRCINFO may show
+                                               another address)
+aur.py release OWNER/REPO TAG FILE DIGEST      (what the mock forge publishes;
+                                               DIGEST none leaves it out)
 aur.py serve
 """
 
 import functools
+import hashlib
 import http.server
 import json
 import os
@@ -48,6 +54,18 @@ PACKAGE = 'package() {{ install -Dm644 /dev/null "$pkgdir/usr/share/{name}/{vers
 
 SCRIPTLET = """post_install() {{ touch /tmp/markers/{name}-{version}.scriptlet; }}
 post_upgrade() {{ post_install; }}
+"""
+
+
+# No top-level command, so the download origin check can read it.
+PREBUILT = """pkgname={name}
+pkgver={version}
+pkgrel=1
+arch=(x86_64)
+url={home}
+source=('{file}::{url}')
+sha256sums=('{sum}')
+package() {{ install -Dm644 "$srcdir/{file}" "$pkgdir/usr/share/{name}/program"; }}
 """
 
 
@@ -86,6 +104,47 @@ def commit_recipe(name, version, depends):
     git(bare, "update-server-info")
 
 
+def payload(url):
+    """Serves what `url` would, for the scenarios' download agent."""
+    served = WWW / "dl" / url.split("://")[1]
+    served.parent.mkdir(parents=True, exist_ok=True)
+    served.write_text(f"program from {url}\n")
+    return hashlib.sha256(served.read_bytes()).hexdigest()
+
+
+def prebuilt(name, version, url, shown=None):
+    """A recipe for a file downloaded from `url`; its url= is the repository
+    the shown address belongs to."""
+    work, bare = ROOT / "work" / name, WWW / f"{name}.git"
+    if not work.exists():
+        work.mkdir(parents=True)
+        git(work, "init", "-q", "-b", "master")
+        git(work, "init", "-q", "--bare", "-b", "master", str(bare))
+    shown = shown or url
+    home = "/".join(shown.split("/")[:5])
+    values = {"name": name, "version": version, "file": f"tool-{version}", "sum": payload(url)}
+    (work / "PKGBUILD").write_text(PREBUILT.format(home=home, url=url, **values))
+    fields = [f"pkgver = {version}", "pkgrel = 1", f"url = {home}", "arch = x86_64",
+              f"source = tool-{version}::{shown}", f"sha256sums = {values['sum']}"]
+    body = "".join(f"\t{field}\n" for field in fields)
+    (work / ".SRCINFO").write_text(f"pkgbase = {name}\n{body}\npkgname = {name}\n")
+    git(work, "add", "-A")
+    git(work, "commit", "-q", "-m", version)
+    git(work, "push", "-q", str(bare), "master")
+    git(bare, "update-server-info")
+    enter(name, version)
+
+
+def release(repo, tag, file, digest):
+    """What the mock forge answers for one release."""
+    answer = WWW / "repos" / repo / "releases" / "tags" / tag
+    answer.parent.mkdir(parents=True, exist_ok=True)
+    asset = {"name": file, "created_at": "2026-01-01T00:00:00Z"}
+    asset["digest"] = None if digest == "none" else f"sha256:{digest}"
+    body = {"published_at": "2026-01-01T00:00:00Z", "assets": [asset]}
+    answer.write_text(json.dumps(body))
+
+
 def rename_base(name, base):
     """Publishes a .SRCINFO that claims to be another package base."""
     work, bare = ROOT / "work" / name, WWW / f"{name}.git"
@@ -110,8 +169,8 @@ def append(name, line):
 def add_source(name):
     """Gives a published recipe a source that makepkg has to download."""
     work, bare = ROOT / "work" / name, WWW / f"{name}.git"
-    url = f"{SOURCES}/data.bin"
-    (WWW / "data.bin").write_text("data\n")
+    url = f"{SOURCES}/data.txt"
+    (WWW / "data.txt").write_text("data\n")
     with open(work / "PKGBUILD", "a") as recipe:
         recipe.write(f"source=('{url}')\nsha256sums=('SKIP')\n")
     srcinfo_file = work / ".SRCINFO"
@@ -124,15 +183,15 @@ def add_source(name):
 
 def add_download(name):
     """A source saved under a name with the version, as most -bin recipes do."""
-    url = f"{SOURCES}/data.bin"
-    (WWW / "data.bin").write_text("data\n")
+    url = f"{SOURCES}/data.txt"
+    (WWW / "data.txt").write_text("data\n")
     srcinfo_file = ROOT / "work" / name / ".SRCINFO"
     text = srcinfo_file.read_text()
     version = text.split("pkgver = ")[1].split("\n")[0]
-    line = f"\n\tsource = {name}-{version}.bin::{url}\n\npkgname"
+    line = f"\n\tsource = {name}-{version}.txt::{url}\n\npkgname"
     srcinfo_file.write_text(text.replace("\n\npkgname", line))
     git(ROOT / "work" / name, "add", ".SRCINFO")
-    header = f'source=("$pkgname-$pkgver.bin::{url}")\nsha256sums=(SKIP)\n'
+    header = f'source=("$pkgname-$pkgver.txt::{url}")\nsha256sums=(SKIP)\n'
     edit(name, "pkgrel=1\n", f"pkgrel=1\n{header}")
 
 
@@ -161,7 +220,7 @@ def bump(name, version):
     text = srcinfo_file.read_text().replace("pkgrel = 1\n", "pkgrel = 2\n")
     old = text.split("pkgver = ")[1].split("\n")[0]
     text = text.replace(f"pkgver = {old}\n", f"pkgver = {version}\n")
-    srcinfo_file.write_text(text.replace(f"{name}-{old}.bin", f"{name}-{version}.bin"))
+    srcinfo_file.write_text(text.replace(f"{name}-{old}.txt", f"{name}-{version}.txt"))
     git(ROOT / "work" / name, "add", ".SRCINFO")
     edit(name, f"pkgver={old}\npkgrel=1\n", f"pkgver={version}\npkgrel=2\n")
     catalog = json.loads(CATALOG.read_text())
@@ -258,9 +317,14 @@ def rpc_entry(number, name, version, depends):
 def publish(name, version, depends):
     WWW.mkdir(parents=True, exist_ok=True)
     commit_recipe(name, version, depends)
+    enter(name, version, depends)
+
+
+def enter(name, version, depends=()):
+    """What the RPC says from now on."""
     catalog = json.loads(CATALOG.read_text()) if CATALOG.exists() else {}
     number = catalog.get(name, {}).get("ID", len(catalog) + 1)
-    catalog[name] = rpc_entry(number, name, version, depends)
+    catalog[name] = rpc_entry(number, name, version, list(depends))
     CATALOG.write_text(json.dumps(catalog))
 
 
@@ -289,9 +353,10 @@ class AurHandler(http.server.SimpleHTTPRequestHandler):
         self.send_json(rpc_reply(self.rfile.read(length).decode()))
 
     def translate_path(self, path):
-        # paru may clone NAME or NAME.git.
+        # paru may clone NAME or NAME.git; repos/ and dl/ are the mock forge and
+        # the downloads.
         parts = urllib.parse.urlsplit(path).path.lstrip("/").split("/", 1)
-        if len(parts) == 2 and not parts[0].endswith(".git"):
+        if len(parts) == 2 and parts[0] not in ("repos", "dl") and not parts[0].endswith(".git"):
             path = f"/{parts[0]}.git/{parts[1]}"
         return super().translate_path(path)
 
@@ -340,5 +405,9 @@ if __name__ == "__main__":
         set_field(*args)
     elif command == "rename-base":
         rename_base(*args)
+    elif command == "prebuilt":
+        prebuilt(*args)
+    elif command == "release":
+        release(*args)
     else:
         serve(*args)

@@ -248,6 +248,8 @@ source /tests/archive.sh
 source /tests/isolation.sh
 # shellcheck source=tests/container/builds.sh
 source /tests/builds.sh
+# shellcheck source=tests/container/origin.sh
+source /tests/origin.sh
 
 setup >/dev/null || exit 2
 "$@"

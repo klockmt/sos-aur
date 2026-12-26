@@ -247,7 +247,7 @@ real_answer_after_a_download() {
     payload fetched | add_file fetched notes.txt
     on_terminal 'proceed with fetched? [y/N]=y' -- -S fetched
     expect_version fetched 1-1
-    [[ -e $HOME/.cache/paru/clone/fetched/fetched-1.bin ]] || fail "no download"
+    [[ -e $HOME/.cache/paru/clone/fetched/fetched-1.txt ]] || fail "no download"
     python "$here/aur.py" bump fetched 2
     without_terminal -Syu --noconfirm
     expect_status 0

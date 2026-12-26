@@ -8,6 +8,8 @@ use crate::aur_info::AurInfo;
 use crate::aur_rpc::AurRpc;
 use crate::built::BuiltArchives;
 use crate::checks::Checks;
+use crate::origin::Origin;
+use crate::origin::github::{self, Releases};
 use crate::runner::{Runner, SystemRunner};
 use crate::srcinfo::SrcinfoName;
 use crate::store::{self, FileRecords, Records};
@@ -50,14 +52,36 @@ pub fn checks(outside: &Outside) -> Checks {
         now,
     };
     let traur = Traur::new(outside.runner.clone());
+    let origin = Origin {
+        runner: outside.runner.clone(),
+        rpc: outside.rpc.clone(),
+        records: outside.records.clone(),
+        releases: Releases::new(outside.runner.clone(), forge_api()),
+        now,
+    };
     #[allow(unused_mut, clippy::let_and_return)]
     let mut checks = Checks {
-        recipe: vec![Box::new(SrcinfoName), Box::new(traur), Box::new(aur)],
+        recipe: vec![
+            Box::new(SrcinfoName),
+            Box::new(traur),
+            Box::new(aur),
+            // After the AUR information, whose answer it reuses.
+            Box::new(origin),
+        ],
         archive: vec![Box::new(BuiltArchives::new(outside.runner.clone()))],
     };
     #[cfg(feature = "test-checks")]
     crate::test_checks::add(&mut checks);
     checks
+}
+
+/// GitHub's, and nothing in a release build can say otherwise.
+fn forge_api() -> String {
+    #[cfg(feature = "test-checks")]
+    if let Some(mock) = crate::test_checks::forge_api() {
+        return mock;
+    }
+    github::API.into()
 }
 
 #[cfg(test)]
@@ -76,7 +100,13 @@ mod tests {
             records: Rc::new(FakeRecords::default()),
         });
         let names: Vec<_> = checks.recipe.iter().map(|check| check.name()).collect();
-        assert_eq!(names[..3], ["package name", "traur", "AUR information"]);
+        let wanted = [
+            "package name",
+            "traur",
+            "AUR information",
+            "download origin",
+        ];
+        assert_eq!(names[..4], wanted);
         assert_eq!(checks.archive[0].name(), "built archive");
     }
 }

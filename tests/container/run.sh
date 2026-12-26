@@ -41,6 +41,8 @@ readonly scenarios=(
     build_failing_recipe build_rustup_home build_version_stamp
     refuse_without_bwrap refuse_broken_bwrap refuse_signing
     refuse_without_pasta refuse_broken_pasta build_local_proxy
+    origin_matching_hash origin_differing_hash origin_no_published_hash
+    origin_unlisted_host origin_api_down origin_moved origin_srcinfo_mismatch
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for
@@ -49,6 +51,8 @@ readonly lan_scenarios=(
     isolation_network isolation_home build_git_version build_shared_directories
     real_remembered_answer real_old_download_left real_answer_after_a_download
     real_archive_remembered_content real_archive_install_script
+    origin_matching_hash origin_differing_hash origin_no_published_hash
+    origin_unlisted_host origin_api_down origin_moved origin_srcinfo_mismatch
 )
 
 run() {

@@ -132,7 +132,7 @@ real_remembered_answer() {
     on_terminal 'proceed with good? [y/N]=y' -- -S good
     expect_status 0
     local clone=$HOME/.cache/paru/clone/good
-    [[ -e $clone/data.bin ]] || fail "no download in $(ls -A "$clone")"
+    [[ -e $clone/data.txt ]] || fail "no download in $(ls -A "$clone")"
     compgen -G "$clone/good-1-1-*.pkg.tar.*" >/dev/null || fail "no archive left"
     sudo pacman -R --noconfirm good >/dev/null
     without_terminal -S --noconfirm good
