@@ -63,3 +63,22 @@ fn drop_ins_for_others_and_units_in_etc_are_asked_about() {
         ["unit-drop-in", "unit-drop-in", "unit-in-etc", "unit-in-etc"]
     );
 }
+
+#[test]
+fn every_directory_systemd_loads_units_from_counts() {
+    for directory in [
+        "usr/share/systemd/user",
+        "etc/systemd/system.control",
+        "etc/systemd/system.attached",
+    ] {
+        assert!(in_systemd(&format!("{directory}/a.service")), "{directory}");
+        let report = judged(&[link(
+            &format!("{directory}/a.target.wants/a.service"),
+            Kind::Symlink,
+            "../a.service",
+        )]);
+        assert_eq!(ids(&report), ["enabled-unit"], "{directory}");
+    }
+    let report = judged(&[file("usr/share/systemd/user/b.service.d/x.conf", "x")]);
+    assert_eq!(ids(&report), ["unit-drop-in"]);
+}

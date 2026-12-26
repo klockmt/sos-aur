@@ -81,3 +81,17 @@ fn other_places_are_unusual() {
         assert_eq!(unusual(path), None, "{path}");
     }
 }
+
+#[test]
+fn a_place_is_found_under_every_name_it_is_read_by() {
+    let xdg = resolved("etc/xdg/systemd/user/a.service");
+    assert_eq!(xdg, "etc/systemd/user/a.service");
+    for path in [
+        "etc/dbus-1/system-services/a.service",
+        "usr/lib/dbus-1/system-services/a.service",
+        "lib/dbus-1/system-services/a.service",
+    ] {
+        let id = route_of(&resolved(path)).map(|route| route.id);
+        assert_eq!(id, Some("dbus-service"), "{path}");
+    }
+}

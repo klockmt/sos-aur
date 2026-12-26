@@ -79,6 +79,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hides nothing any more. One that leads out of the package is suspicious.
 - A script that an install script or hook names through a symlink in the
   package is read, as the shell would follow it.
+- Units in `/usr/share/systemd/user`, `system.control`, `system.attached` and
+  through `/etc/xdg/systemd/user`, and D-Bus system services in `/etc` or
+  `/usr/lib`, are judged like those in the usual directories.
 - An archive list with anything makepkg would not print itself rejects the
   package, as does a build that leaves a listed package uncreated. A recipe
   could print a line that paru installed and the gate never inspected.

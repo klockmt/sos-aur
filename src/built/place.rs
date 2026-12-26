@@ -100,7 +100,7 @@ const LOGROTATE: Route = route(Notice, "logrotate", "runs when logs are rotated"
 const BOOT_FILES: Route = route(Notice, "boot-files", "writes into /boot", false);
 
 /// Exact paths, and directories by their final slash.
-const PLACES: [(&str, Route); 63] = [
+const PLACES: [(&str, Route); 65] = [
     ("home/", HOME),
     ("root/", HOME),
     ("etc/ld.so.preload", PRELOAD),
@@ -159,6 +159,8 @@ const PLACES: [(&str, Route); 63] = [
     ("etc/xdg/autostart/", AUTOSTART),
     ("etc/logrotate.d/", LOGROTATE),
     ("usr/share/dbus-1/system-services/", DBUS),
+    ("usr/lib/dbus-1/system-services/", DBUS),
+    ("etc/dbus-1/system-services/", DBUS),
     ("usr/lib/binfmt.d/", BINFMT),
     ("etc/binfmt.d/", BINFMT),
     ("etc/pacman.d/", REPOSITORY),
@@ -167,7 +169,7 @@ const PLACES: [(&str, Route); 63] = [
 ];
 
 /// Directories whose files are read for what they say (`rules`, `units`).
-const READ: [&str; 20] = [
+const READ: [&str; 21] = [
     "etc/udev/rules.d/",
     "usr/lib/udev/rules.d/",
     "etc/tmpfiles.d/",
@@ -182,6 +184,7 @@ const READ: [&str; 20] = [
     "usr/lib/environment.d/",
     "etc/systemd/",
     "usr/lib/systemd/",
+    "usr/share/systemd/user/",
     "etc/ld.so.conf.d/",
     "usr/share/polkit-1/actions/",
     "etc/pam.d/",
@@ -222,13 +225,15 @@ pub fn route_of(path: &str) -> Option<Route> {
 }
 
 /// Links every Arch system has, with where they lead.
-const ALIASES: [(&str, &str); 6] = [
+const ALIASES: [(&str, &str); 7] = [
     ("bin/", "usr/bin/"),
     ("sbin/", "usr/bin/"),
     ("usr/sbin/", "usr/bin/"),
     ("lib/", "usr/lib/"),
     ("lib64/", "usr/lib/"),
     ("var/run/", "run/"),
+    // The systemd package's own link.
+    ("etc/xdg/systemd/user/", "etc/systemd/user/"),
 ];
 
 /// Where packages put files.

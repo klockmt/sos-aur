@@ -6,10 +6,15 @@ use std::collections::BTreeSet;
 use super::finding::{Found, Level, content, short};
 use crate::archive::{Entry, Kind};
 
-const DIRECTORIES: [&str; 4] = [
+/// Where systemd loads units from, as `systemd-analyze unit-paths` lists them;
+/// those under usr/local are a place of their own.
+const DIRECTORIES: [&str; 7] = [
     "usr/lib/systemd/system/",
     "usr/lib/systemd/user/",
+    "usr/share/systemd/user/",
     "etc/systemd/system/",
+    "etc/systemd/system.control/",
+    "etc/systemd/system.attached/",
     "etc/systemd/user/",
 ];
 /// Directory suffixes whose members start with what the directory is named for.
@@ -19,7 +24,7 @@ pub fn in_systemd(path: &str) -> bool {
     let rest = path
         .strip_prefix("etc/")
         .or_else(|| path.strip_prefix("usr/lib/"));
-    rest.is_some_and(|rest| rest.starts_with("systemd/"))
+    rest.is_some_and(|rest| rest.starts_with("systemd/")) || below(path).is_some()
 }
 
 /// What is left of `path` below a unit directory.
