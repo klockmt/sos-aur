@@ -1,0 +1,234 @@
+//! Reads a package archive as pacman would, without writing any of it out.
+//! libarchive, which pacman uses, unpacks the compression (`bsdcat`); the tar
+//! inside is walked here, strictly; and libarchive's own list of names must
+//! agree (`bsdtar -t`).
+
+#[cfg(test)]
+pub(crate) mod fixture;
+mod format;
+mod header;
+mod names;
+mod pax;
+mod tar;
+
+use std::ffi::OsStr;
+use std::io::{self, Read};
+use std::path::Path;
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+
+use crate::runner::{Call, Runner};
+use tar::{Limits, Member};
+
+/// Unpacking several GiB takes a while on a slow machine.
+const TIMEOUT: Duration = Duration::from_secs(900);
+/// The longest text a check reads; a script or unit is a few KiB.
+pub const MAX_TEXT: u64 = 256 << 10;
+/// All the text held for one archive.
+const MAX_TEXTS: u64 = 64 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Directory,
+    Symlink,
+    Hardlink,
+}
+
+/// Why an archive was not read to the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Something makepkg does not write.
+    Malformed(String),
+    /// A limit, a missing program or a form this reader does not take.
+    Unchecked(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// The name as stored.
+    pub raw: Vec<u8>,
+    /// The name in a printable form no other name has, without a final slash.
+    pub path: String,
+    pub kind: Kind,
+    pub link: String,
+    pub mode: u32,
+    pub uid: u64,
+    pub gid: u64,
+    pub xattrs: Vec<(String, Vec<u8>)>,
+    pub size: u64,
+    /// SHA-256 of a file's content, empty for the rest.
+    pub hash: String,
+    /// The content, when asked for and at most `MAX_TEXT` long.
+    pub text: Option<Vec<u8>>,
+}
+
+/// The members read, and what stopped the reading if something did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub entries: Vec<Entry>,
+    pub failure: Option<Failure>,
+}
+
+/// Which files to keep the text of, by path.
+pub type Wanted<'a> = dyn Fn(&str) -> bool + 'a;
+
+pub fn read(path: &Path, runner: &dyn Runner, wanted: &Wanted<'_>) -> Contents {
+    let mut entries = Vec::new();
+    let failure = unpack(path, runner, wanted, &mut entries)
+        .and_then(|()| names::compare(path, runner, &entries))
+        .err();
+    Contents { entries, failure }
+}
+
+fn unpack(
+    path: &Path,
+    runner: &dyn Runner,
+    wanted: &Wanted<'_>,
+    entries: &mut Vec<Entry>,
+) -> Result<(), Failure> {
+    let format = format::of(path)?;
+    if let Some((program, args)) = format.test {
+        intact(runner, program, args, path)?;
+    }
+    walk(path, runner, wanted, entries)
+}
+
+fn walk(
+    path: &Path,
+    runner: &dyn Runner,
+    wanted: &Wanted<'_>,
+    entries: &mut Vec<Entry>,
+) -> Result<(), Failure> {
+    let mut walked = Ok(());
+    let mut texts = 0;
+    let unpacked = runner.stream(&call("bsdcat", &[path.as_os_str()]), &mut |stream| {
+        walked = tar::walk(stream, Limits::default(), &mut |member, content| {
+            entries.push(entry(member, content, wanted, &mut texts)?);
+            Ok(())
+        });
+        match walked {
+            Ok(()) => Ok(()),
+            // Ends the program: nothing more of it is wanted.
+            Err(_) => Err(io::Error::other("stopped")),
+        }
+    });
+    walked?;
+    let output = unpacked.map_err(Failure::Unchecked)?;
+    if output.status != 0 {
+        let why = String::from_utf8_lossy(&output.stderr);
+        return Err(Failure::Malformed(format!("bsdcat: {}", why.trim())));
+    }
+    Ok(())
+}
+
+/// gzip, bzip2 and lz4 ignore junk after their stream inside libarchive, and
+/// say so only when run by themselves.
+fn intact(
+    runner: &dyn Runner,
+    program: &'static str,
+    args: &[&str],
+    path: &Path,
+) -> Result<(), Failure> {
+    let mut args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+    args.push(path.as_os_str());
+    let output = runner
+        .run(&call(program, &args))
+        .map_err(Failure::Unchecked)?;
+    if output.status != 0 || !output.stderr.is_empty() {
+        let why = String::from_utf8_lossy(&output.stderr);
+        return Err(Failure::Malformed(format!("{program} -t: {}", why.trim())));
+    }
+    Ok(())
+}
+
+/// A fixed locale, so listings are escaped the same way everywhere, and none
+/// of the option variables bsdtar and the compressors read.
+fn call(program: &'static str, args: &[&OsStr]) -> Call {
+    let mut call = Call::new(program, args, TIMEOUT);
+    call.env = vec![("LC_ALL".into(), Some("C.UTF-8".into()))];
+    for unset in ["TAR_READER_OPTIONS", "GZIP", "BZIP", "BZIP2"] {
+        call.env.push((unset.into(), None));
+    }
+    call
+}
+
+fn entry(
+    member: Member,
+    content: &mut dyn Read,
+    wanted: &Wanted<'_>,
+    texts: &mut u64,
+) -> io::Result<Entry> {
+    let trimmed = member.name.strip_suffix(b"/").unwrap_or(&member.name);
+    let path = shown(trimmed);
+    let is_file = member.kind == Kind::File;
+    let keep = is_file && member.size <= MAX_TEXT && wanted(&path);
+    if keep {
+        *texts += member.size;
+        if *texts > MAX_TEXTS {
+            return Err(io::Error::other("over the limit on text held in memory"));
+        }
+    }
+    let (hash, text) = match is_file {
+        true => hashed(content, keep)?,
+        false => (String::new(), None),
+    };
+    Ok(Entry {
+        path,
+        raw: member.name,
+        kind: member.kind,
+        link: shown(&member.link),
+        mode: member.mode,
+        uid: member.uid,
+        gid: member.gid,
+        xattrs: member.xattrs,
+        size: member.size,
+        hash,
+        text,
+    })
+}
+
+fn hashed(content: &mut dyn Read, keep: bool) -> io::Result<(String, Option<Vec<u8>>)> {
+    let mut hasher = Sha256::new();
+    let mut text = Vec::new();
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        let read = content.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        if keep {
+            text.extend_from_slice(&buffer[..read]);
+        }
+    }
+    Ok((hex(&hasher.finalize()), keep.then_some(text)))
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Escapes backslashes, control characters and bytes that are not UTF-8, so
+/// that two names never look alike.
+pub(crate) fn shown(bytes: &[u8]) -> String {
+    let mut shown = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for character in chunk.valid().chars() {
+            match character {
+                '\\' => shown.push_str("\\\\"),
+                c if c.is_control() => shown.extend(c.escape_unicode()),
+                c => shown.push(c),
+            }
+        }
+        for byte in chunk.invalid() {
+            shown.push_str(&format!("\\x{byte:02x}"));
+        }
+    }
+    shown
+}
+
+#[cfg(test)]
+#[path = "read_tests.rs"]
+mod tests;

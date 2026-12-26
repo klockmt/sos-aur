@@ -2,6 +2,7 @@
 
 pub mod allow_command;
 pub mod approval;
+pub mod archive;
 pub mod aur_info;
 pub mod aur_rpc;
 pub mod aur_urls;

@@ -52,6 +52,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   corrupt or writable by others approves nothing.
 - A SHA-256 digest of the recipe: every tracked file, and untracked ones except
   what makepkg writes itself.
+- A reader for built archives that writes nothing out: libarchive unpacks the
+  compression, a strict tar walk accepts only what makepkg writes, and
+  `bsdtar -t` must list the same names. Anything else is refused.
 
 ### Security
 

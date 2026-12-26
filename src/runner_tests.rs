@@ -62,3 +62,53 @@ fn an_oversized_output_is_refused() {
     assert_eq!(read_capped(&file, 5).expect("fits"), b"12345");
     assert!(read_capped(&file, 4).is_err());
 }
+
+fn streamed(call: &Call) -> (Result<Output, String>, Vec<u8>) {
+    let mut seen = Vec::new();
+    let result = SystemRunner::new("/usr/bin".into())
+        .stream(call, &mut |out| out.read_to_end(&mut seen).map(drop));
+    (result, seen)
+}
+
+#[test]
+fn a_stream_is_not_bounded_by_the_output_limit() {
+    let call = shell("head -c 20000000 /dev/zero; echo err >&2; exit 3", 30);
+    let (result, seen) = streamed(&call);
+    let output = result.expect("run");
+    assert_eq!((output.status, seen.len()), (3, 20_000_000));
+    assert_eq!(output.stderr, b"err\n");
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn a_stream_that_takes_too_long_is_killed() {
+    let mut call = shell("exec sleep 20", 1);
+    call.timeout = Duration::from_millis(200);
+    let started = Instant::now();
+    let error = streamed(&call).0.expect_err("timeout");
+    assert!(error.contains("took over"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_reader_that_gives_up_ends_the_program() {
+    let call = shell("exec cat /dev/zero", 30);
+    let started = Instant::now();
+    let error = SystemRunner::new("/usr/bin".into())
+        .stream(&call, &mut |_| Err(io::Error::other("enough")))
+        .expect_err("refused");
+    assert_eq!(error, "sh output: enough");
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_fake_streams_the_output_it_holds() {
+    let fake = crate::test_fakes::FakeRunner::answering(1, "bytes");
+    let mut seen = Vec::new();
+    let output = fake
+        .stream(&shell("", 1), &mut |out| {
+            out.read_to_end(&mut seen).map(drop)
+        })
+        .expect("run");
+    assert_eq!((output.status, seen), (1, b"bytes".to_vec()));
+}
