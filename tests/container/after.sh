@@ -129,6 +129,16 @@ after_ordinary_packages_are_silent() {
     expect_reported '  new scheduled job: /etc/cron.d/sos-window-2 (in no package)'
 }
 
+# The script runs while pacman installs, so what it asks for changes nothing.
+after_a_script_cannot_hide_its_work() {
+    use_shim "$tested"
+    publish evil 1
+    python "$here/aur.py" scriptlet evil 'python -I /tests/after-hide.py'
+    run_paru -S --noconfirm evil
+    grep -q "ok" "$markers/asked" || fail "the script did not get an answer"
+    expect_reported '  new scheduled job: /etc/cron.d/sos-hidden (in no package)'
+}
+
 # Standard output is for what parses it: the report goes to standard error.
 after_report_leaves_stdout_alone() {
     use_shim "$tested"

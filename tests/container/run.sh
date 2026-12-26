@@ -45,7 +45,7 @@ readonly scenarios=(
     origin_unlisted_host origin_api_down origin_moved origin_srcinfo_mismatch
     after_install_attacks after_ordinary_packages_are_silent
     after_report_leaves_stdout_alone after_a_later_failure after_an_interrupt
-    after_nothing_from_the_aur
+    after_nothing_from_the_aur after_a_script_cannot_hide_its_work
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for
