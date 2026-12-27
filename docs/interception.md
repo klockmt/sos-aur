@@ -98,6 +98,8 @@ The shim must also pass `--nofailfast`.
 
 ## Not tested
 
-`--devel` with VCS packages, split packages, `LocalRepo` mode (read in the
-source: paru may then start at call 3), `--rebuild` over a stale archive,
-the review step, PKGBUILD repositories, `Chroot` mode.
+With this stand-in: `LocalRepo` mode (read in the source: paru may then start
+at call 3), `--rebuild` over a stale archive, PKGBUILD repositories, `Chroot`
+mode. Covered since with the real gate, in `tests/container/`: `--devel` with a
+`-git` package, split packages, the review step (`paru.sh`), `--localrepo` and
+the refusal of `Chroot` mode (`real.sh`).
