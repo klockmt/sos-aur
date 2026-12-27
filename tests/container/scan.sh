@@ -110,7 +110,7 @@ scan_listed_package() {
     expect_output 'it was built while the attack ran'
     expect_output 'sudo pacman -Rns listed-new'
     expect_no_output 'dangerous: listed-old'
-    expect_output 'installed outside the attack: listed-old'
+    expect_output 'no install on record during the attack: listed-old'
 }
 
 # Real traur judges what pacman runs: the stored script and the hook. It is

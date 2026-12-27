@@ -53,8 +53,8 @@ impl One<'_> {
         }
     }
 
-    /// Listed, with nothing showing that it went in during the attack: said to
-    /// have gone in outside it only when something could have shown it.
+    /// Listed, with nothing showing that it went in during the attack. The log
+    /// may be cut short, so this tells what is on record and no more.
     fn named_only(&self, installed: &Installed, package: &mut Package) {
         match &self.log {
             Err(why) if !listed::last_before_the_attack(installed) => {
@@ -65,8 +65,8 @@ impl One<'_> {
                 package.unchecked.insert(why);
             }
             _ => {
-                let heading = "on the June 2026 list of compromised packages, but installed \
-                               outside the attack";
+                let heading = "on the June 2026 list of compromised packages, with no install \
+                               on record during the attack";
                 let about = installed.name.clone();
                 package.noted.insert((heading.into(), about));
             }

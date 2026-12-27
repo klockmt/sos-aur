@@ -142,7 +142,7 @@ fn listed_package(installed: u64, log: fn(&FakeSystem)) -> Package {
 
 fn told_outside(package: &Package) -> bool {
     let mut headings = package.noted.iter().map(|(heading, _)| heading);
-    headings.any(|heading| heading.contains("outside the attack"))
+    headings.any(|heading| heading.contains("no install on record during"))
 }
 
 fn told_unknown(package: &Package) -> bool {
