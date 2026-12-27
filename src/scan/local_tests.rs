@@ -168,3 +168,21 @@ fn a_manifest_that_disagrees_with_the_file_list_is_not_checked() {
         "{local:?}"
     );
 }
+
+#[test]
+fn many_changed_files_are_counted_after_the_first_few() {
+    let names: Vec<String> = (0..8).map(|n| format!("usr/share/pkg/{n}")).collect();
+    let content: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a")).collect();
+    let (system, files) = installed(&content);
+    for name in &files {
+        system.write(name, "b");
+    }
+    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+    let local = checked(&system, &refs);
+    assert_eq!(local.report.findings.len(), 6, "{:?}", local.report);
+    let last = &local.report.findings[5].message;
+    assert_eq!(
+        last,
+        "pkg: 3 more files the same way: see all with: pacman -Qkk pkg"
+    );
+}

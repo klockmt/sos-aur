@@ -15,6 +15,8 @@ use super::foreign::Installed;
 use super::members;
 use super::survey::{self, File};
 
+/// Files told one by one for each kind of change; pacman lists the rest.
+const SHOWN: usize = 5;
 /// Findings of the archive checks that say a file could not be read.
 const NEEDS_TEXT: [&str; 2] = ["unread-setting", "unread-script"];
 
@@ -70,6 +72,8 @@ impl Checker<'_> {
 /// What the differences of all files come to, by kind.
 #[derive(Default)]
 struct Compared {
+    /// By id and what happened: the paths worth a look.
+    found: BTreeMap<(&'static str, &'static str), Vec<String>>,
     noted: BTreeMap<&'static str, Vec<String>>,
     unread: Vec<String>,
     unrecorded: Vec<String>,
@@ -83,8 +87,7 @@ fn compare(package: &Installed, files: &[File], local: &mut Local) -> Vec<String
             let path = survey::shown(file);
             match difference {
                 Difference::Found(id, what) => {
-                    let finding = altered(package, id, what, &path);
-                    local.report.findings.push(finding);
+                    compared.found.entry((id, what)).or_default().push(path)
                 }
                 Difference::Noted(heading) => compared.noted.entry(heading).or_default().push(path),
                 Difference::Unread => compared.unread.push(path),
@@ -97,6 +100,10 @@ fn compare(package: &Installed, files: &[File], local: &mut Local) -> Vec<String
 }
 
 fn told(package: &Installed, compared: &Compared, local: &mut Local) {
+    for ((id, what), paths) in &compared.found {
+        let findings = changed(package, id, what, paths);
+        local.report.findings.extend(findings);
+    }
     for (heading, paths) in &compared.noted {
         let about = counted(&package.name, paths);
         local.noted.insert(((*heading).into(), about));
@@ -121,6 +128,19 @@ fn counted(name: &str, paths: &[String]) -> String {
         0 | 1 => format!("{name} ({first})"),
         more => format!("{name} ({first} and {} more)", more - 1),
     }
+}
+
+/// One finding per file, up to `SHOWN`, and one that counts the others.
+fn changed(package: &Installed, id: &str, what: &str, paths: &[String]) -> Vec<Finding> {
+    let shown = paths.iter().take(SHOWN);
+    let mut findings: Vec<Finding> = shown.map(|path| altered(package, id, what, path)).collect();
+    let more = paths.len().saturating_sub(SHOWN);
+    if more > 0 {
+        let rest = format!("see all with: pacman -Qkk {}", package.name);
+        let what = format!("{more} more files the same way");
+        findings.push(altered(package, id, &what, &rest));
+    }
+    findings
 }
 
 fn altered(package: &Installed, id: &str, what: &str, path: &str) -> Finding {
