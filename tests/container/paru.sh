@@ -3,6 +3,84 @@
 # paru's own ways of working, through the shim.
 # shellcheck disable=SC2016 # recipe code is written, not expanded, here
 
+readonly paru_conf=$HOME/.config/paru/paru.conf
+
+# The mock AUR named in paru.conf, so that paru can be given nothing at all.
+configured_urls() {
+    mkdir -p "${paru_conf%/*}"
+    printf '[options]\nAurUrl = %s\nSkipReview\n' http://127.0.0.1:8000/ >"$paru_conf"
+    printf 'AurRpcUrl = %s\n' http://localhost:8000/rpc >>"$paru_conf"
+    paru_flags=()
+}
+
+# good and second were installed; needsbad waits for bad, which is refused.
+install_chain() {
+    publish needsgood 1 good
+    publish second 1 good
+    publish needsbad 1 bad
+    echo "--- a chain: one refused, one asked about after another was installed"
+    SOSAUR_TEST_RECIPE='second:suspicious bad:dangerous' \
+        on_terminal 'proceed with second? [y/N]=y' -- -S --batchinstall --sudoloop needsgood second needsbad
+    expect_status 1
+    expect_version good 1-1
+    expect_version needsgood 1-1
+    expect_version second 1-1
+    expect_absent bad
+    expect_absent needsbad
+    expect_checks recipe needsgood 1
+    expect_output 'sos-aur skipped:'
+    expect_output 'after the install'
+    # The answer just given is our own write, not a change to report.
+    expect_no_output 'what sos-aur remembers'
+    grep -q 'sos-aur localhost:8000' "$markers/server.log" ||
+        fail "the gate did not ask the RPC named in paru.conf"
+}
+
+upgrade_bare() {
+    echo "--- bare paru: an accepted recipe at a new version, one refused"
+    publish good 2
+    # Only the version differs, so the answer given before still holds.
+    python "$here/aur.py" bump second 2
+    publish needsgood 2 good
+    SOSAUR_TEST_RECIPE='needsgood:dangerous second:suspicious' on_terminal --
+    expect_status 1
+    expect_version good 2-1
+    expect_version second 2-2
+    expect_version needsgood 1-1
+    expect_asked second 0
+}
+
+upgrade_aur_only() {
+    echo "--- -Sua"
+    publish good 3
+    publish second 3 good
+    SOSAUR_TEST_RECIPE=second:dangerous run_paru -Sua --noconfirm
+    expect_status 1
+    expect_version good 3-1
+    expect_version second 2-2
+}
+
+select_from_search() {
+    echo "--- paru TERM, both results selected, one refused"
+    publish findme-one 1
+    publish findme-two 1
+    SOSAUR_TEST_RECIPE=findme-two:dangerous on_terminal '1-3):=1 2' -- findme
+    expect_status 1
+    expect_version findme-one 1-1
+    expect_absent findme-two
+    expect_output '  findme-two: dangerous'
+}
+
+paru_targets() {
+    use_shim "$tested"
+    configured_urls
+    install_chain
+    upgrade_bare
+    upgrade_aur_only
+    select_from_search
+    expect_no_session
+}
+
 # A -git package whose pkgver() reads the source repository.
 publish_git_package() {
     python "$here/aur.py" upstream project

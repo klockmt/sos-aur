@@ -3,6 +3,7 @@ use std::fs;
 use std::rc::Rc;
 
 use super::*;
+use crate::after::snapshot::grants;
 use crate::checks::{ArchiveCheck, Built, CheckError, RecipeCheck};
 use crate::private_dir::PrivateDir;
 use crate::test_fakes::{FakeBaseline, FakeMakepkg, FakeRecords, FakeRunner, FakeTerminal, report};
@@ -306,6 +307,11 @@ fn a_yes_is_not_asked_again_until_the_recipe_changes() {
     let mut run = Run::new(Some(Severity::Suspicious), None);
     run.terminal.answer = Some(true);
     assert_eq!(run.call(VERIFY), 0);
+    let answered = run.session.answers().expect("answers");
+    let kept = run.records.stored("pkg").expect("record");
+    let nothing = grants(&Default::default());
+    assert_eq!(answered["pkg"].from, nothing);
+    assert_eq!(answered["pkg"].to, grants(&kept));
     run.again();
     run.terminal.answer = Some(false);
     assert_eq!(run.call(VERIFY), 0);

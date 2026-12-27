@@ -8,7 +8,9 @@ use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use crate::after::attribute::Answer;
 use crate::after::channel::Baseline;
+use crate::after::snapshot::grants;
 use crate::approval::{self, Memory};
 use crate::checks::{Built, Checks, Recipe};
 use crate::digest::recipe_digests;
@@ -156,14 +158,34 @@ impl Gate<'_> {
         admitted: Admitted,
         report: &Report,
     ) -> io::Result<bool> {
-        if let Some(memory) = memory.filter(|_| admitted == Admitted::Confirmed)
-            && let Err(why) = memory.answered(report)
-        {
-            self.not_remembered(&why);
+        if let Some(memory) = memory.filter(|_| admitted == Admitted::Confirmed) {
+            self.keep_answer(package, memory, report)?;
         }
         self.session
             .record_decision(package.dir, Decision::Approved)?;
         Ok(true)
+    }
+
+    fn keep_answer(
+        &mut self,
+        package: &Package<'_>,
+        memory: &Memory<'_>,
+        report: &Report,
+    ) -> io::Result<()> {
+        match memory.answered(report) {
+            // Told to the shim, so the report does not call it a change.
+            Ok((before, after)) => {
+                let answer = Answer {
+                    from: grants(&before),
+                    to: grants(&after),
+                };
+                self.session.record_answer(package.dir, answer)
+            }
+            Err(why) => {
+                self.not_remembered(&why);
+                Ok(())
+            }
+        }
     }
 
     fn reject(

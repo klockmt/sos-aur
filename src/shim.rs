@@ -162,6 +162,8 @@ fn after_install(watch: Option<Watch>, session: &Session) {
         run: Run {
             aur: installing.unwrap_or_default(),
             decided: session.decided().unwrap_or_default(),
+            // Unread, the answers of this run are told as changes.
+            answered: session.answers().unwrap_or_default(),
         },
     };
     if let Some(text) = watch.finish(recorded, &SystemRunner::from_env()) {

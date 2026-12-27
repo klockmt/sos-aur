@@ -176,17 +176,22 @@ fn unread(bytes: &[u8]) -> Stored {
     }
 }
 
+/// Only what `record` lets through, as a hash.
+pub fn grants(record: &Record) -> [u8; 32] {
+    hashed(&Record {
+        answered: record.answered.clone(),
+        answered_exact: record.answered_exact.clone(),
+        allowed: record.allowed.clone(),
+        ..Record::default()
+    })
+}
+
 fn stored(bytes: &[u8]) -> Stored {
     let Ok(record) = record::from_json(bytes) else {
         return unread(bytes);
     };
     Stored {
-        grants: hashed(&Record {
-            answered: record.answered,
-            answered_exact: record.answered_exact,
-            allowed: record.allowed,
-            ..Record::default()
-        }),
+        grants: grants(&record),
         trust: hashed(&Record {
             maintainer: record.maintainer,
             origins: record.origins,

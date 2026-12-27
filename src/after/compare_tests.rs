@@ -2,11 +2,13 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
-use crate::after::attribute::Run;
+use crate::after::attribute::{Answer, Run};
 use crate::after::fake_system::{FakeGzip, FakeSystem};
 use crate::after::finding::Owner;
 use crate::after::places::Subject;
 use crate::after::snapshot::Snapshot;
+use crate::after::snapshot::grants;
+use crate::record;
 
 /// What is told of the changes `during` makes, with `aur` the AUR packages.
 fn told(system: &FakeSystem, aur: &[&str], during: impl FnOnce()) -> Vec<Finding> {
@@ -20,6 +22,7 @@ fn against(system: &FakeSystem, aur: &[&str], before: &Snapshot) -> Vec<Finding>
     let run = Run {
         aur: aur.iter().map(|name| (*name).into()).collect(),
         decided: aur.iter().map(|name| (*name).into()).collect(),
+        ..Run::default()
     };
     findings(&Comparison::new(&sources, &FakeGzip, before, &after, &run))
 }
@@ -232,6 +235,39 @@ fn stored_answers_are_told_when_they_let_more_through() {
         .collect();
     assert_eq!(bases, ["mine", "new", "other"]);
     assert_eq!(found.len(), 3, "{found:?}");
+}
+
+#[test]
+fn a_yes_stored_by_this_run_is_told_only_when_the_record_is_not_as_it_left_it() {
+    let yes = |digest: &str| Record {
+        answered: Some(crate::record::Approval {
+            digest: digest.into(),
+            findings: Vec::new(),
+        }),
+        ..Record::default()
+    };
+    let bytes = |record: &Record| String::from_utf8(record::to_json(record)).expect("json");
+    let system = FakeSystem::new();
+    let at = "home/u/.local/state/sos-aur/packages/mine.json";
+    let before = system.take();
+    system.write(at, &bytes(&yes("d")));
+    let told = |from: &Record, to: &Record| {
+        let answer = Answer {
+            from: grants(from),
+            to: grants(to),
+        };
+        let run = Run {
+            decided: ["mine".into()].into(),
+            answered: [("mine".into(), answer)].into(),
+            ..Run::default()
+        };
+        let (sources, after) = (system.sources(), system.take());
+        findings(&Comparison::new(&sources, &FakeGzip, &before, &after, &run)).len()
+    };
+    assert_eq!(told(&Record::default(), &yes("d")), 0);
+    // Changed after the yes, or before it was stored.
+    assert_eq!(told(&Record::default(), &yes("other")), 1);
+    assert_eq!(told(&yes("planted"), &yes("d")), 1);
 }
 
 #[test]

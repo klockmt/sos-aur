@@ -29,6 +29,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pacman shows a package installed during the run to have shipped is left out;
   what needs root to read is said to be not read. When nothing was installed
   from the AUR, nothing is read or said. It goes to standard error.
+  A yes given at our question during the run is not listed as a change, even
+  when another package was already installed.
 
 - Download origin check for recipes that install programs built elsewhere
   (`-bin` and `-appimage` names, packaged formats, a platform in a file name,

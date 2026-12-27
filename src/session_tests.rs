@@ -2,6 +2,7 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
+use crate::after::attribute::Answer;
 use crate::private_dir::PrivateDir;
 use crate::verdict::Severity;
 
@@ -145,4 +146,22 @@ fn keeps_the_recipe_files_and_what_the_recipe_stage_found() {
     let said = crate::test_fakes::report(Severity::Suspicious, "m").findings;
     session.record_said(clone, &said).expect("record");
     assert_eq!(session.said(clone).expect("read"), said);
+}
+
+#[test]
+fn keeps_the_answers_given_to_this_run() {
+    let (dir, session) = started(false);
+    let answer = Answer {
+        from: [1; 32],
+        to: [2; 32],
+    };
+    session
+        .record_answer(Path::new("/clones/pkg"), answer)
+        .expect("record");
+    assert_eq!(
+        session.answers().expect("answers"),
+        [("pkg".to_string(), answer)].into()
+    );
+    fs::write(dir.path().join("answers/pkg"), [1; 40]).expect("cut");
+    assert!(session.answers().is_err());
 }

@@ -5,14 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use sha2::{Digest, Sha256};
-
 use super::accounts::AccountChange;
-use super::attribute::Comparison;
+use super::attribute::{Answer, Comparison};
 use super::finding::Finding;
 use super::pacman::name_of;
-use super::snapshot::Stored;
-use crate::record::{self, Record};
+use super::snapshot::{Stored, grants};
+use crate::record::Record;
 
 /// Users and memberships declared by `sysusers.d` files, with the package.
 #[derive(Debug, Default)]
@@ -148,20 +146,27 @@ fn declare(declared: &mut Declared, package: &str, file: &Path) {
 }
 
 /// Admitting a package writes what it is compared with, and grants nothing.
-fn is_told(before: Option<&Stored>, after: Option<&Stored>, decided: bool) -> bool {
+fn is_told(
+    before: Option<&Stored>,
+    after: Option<&Stored>,
+    decided: bool,
+    answered: Option<&Answer>,
+) -> bool {
+    // A yes given at our own question in this run is no news.
+    let unexplained =
+        |old, new| old != new && answered.is_none_or(|yes| yes.from != old || yes.to != new);
     match (before, after) {
-        (Some(old), Some(new)) => old.grants != new.grants || (!decided && old.trust != new.trust),
-        (None, Some(new)) => {
-            let nothing: [u8; 32] = Sha256::digest(record::to_json(&Record::default())).into();
-            !decided || new.grants != nothing
+        (Some(old), Some(new)) => {
+            unexplained(old.grants, new.grants) || (!decided && old.trust != new.trust)
         }
+        (None, Some(new)) => !decided || unexplained(grants(&Record::default()), new.grants),
         (Some(_), None) => true,
         (None, None) => false,
     }
 }
 
-/// An answer or an `allow` that appeared, or a record that was changed for a
-/// package this run did not decide on.
+/// An answer or an `allow` that appeared and was not given to this run, or a
+/// record that was changed for a package this run did not decide on.
 fn stored(comparison: &Comparison<'_>) -> Vec<Finding> {
     let Some(dir) = comparison.sources.records() else {
         return Vec::new();
@@ -172,7 +177,8 @@ fn stored(comparison: &Comparison<'_>) -> Vec<Finding> {
         .into_iter()
         .filter(|base| {
             let decided = comparison.run.decided.contains(*base);
-            is_told(before.get(*base), after.get(*base), decided)
+            let answered = comparison.run.answered.get(*base);
+            is_told(before.get(*base), after.get(*base), decided, answered)
         })
         .map(|base| Finding::Stored {
             base: base.clone(),

@@ -45,9 +45,11 @@ impl Memory<'_> {
         finding.rememberable && (answered || holds(&record.allowed, &self.digests.exact))
     }
 
-    /// Keeps a yes. Dangerous findings are never accepted from an answer.
-    pub fn answered(&self, report: &Report) -> Result<(), String> {
-        let mut record = self.records.load(self.base).unwrap_or_default();
+    /// Keeps a yes, and returns the record as it was and as it is now.
+    /// Dangerous findings are never accepted from an answer.
+    pub fn answered(&self, report: &Report) -> Result<(Record, Record), String> {
+        let before = self.records.load(self.base).unwrap_or_default();
+        let mut record = before.clone();
         let accepted = |exact_only| {
             report.findings.iter().filter(move |finding| {
                 finding.rememberable
@@ -66,7 +68,8 @@ impl Memory<'_> {
             &digests.exact,
             accepted(true),
         ));
-        self.records.save(self.base, &record)
+        self.records.save(self.base, &record)?;
+        Ok((before, record))
     }
 
     /// Keeps what was shown with a block, for `allow`.

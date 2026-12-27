@@ -1,7 +1,7 @@
 //! What one paru run remembers between the separate gate processes. Anything
 //! missing or malformed is an error, which the gate turns into a rejection.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -9,6 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use crate::after::attribute::Answer;
 use crate::aur_urls::AurUrls;
 use crate::digest::Digests;
 use crate::listing;
@@ -50,6 +51,7 @@ impl Session {
         fs::create_dir(root.join("keys"))?;
         fs::create_dir(root.join("said"))?;
         fs::create_dir(root.join("installs"))?;
+        fs::create_dir(root.join("answers"))?;
         let answer = if no_confirm { "yes" } else { "no" };
         fs::write(root.join("noconfirm"), answer)?;
         Ok(Self {
@@ -233,6 +235,26 @@ impl Session {
 
     pub fn record_listing(&self, clone_dir: &Path, listed: &[u8]) -> io::Result<()> {
         fs::write(self.record("listings", clone_dir)?, listed)
+    }
+
+    /// The gate stored a yes in this package's record.
+    pub fn record_answer(&self, clone_dir: &Path, answer: Answer) -> io::Result<()> {
+        let both = [answer.from, answer.to].concat();
+        fs::write(self.record("answers", clone_dir)?, both)
+    }
+
+    pub fn answers(&self) -> io::Result<BTreeMap<String, Answer>> {
+        let read = |base: String| {
+            let stored = fs::read(self.root.join("answers").join(&base))?;
+            let halves = stored.split_first_chunk::<32>();
+            let answer = halves.and_then(|(from, to)| {
+                let to = to.try_into().ok()?;
+                Some(Answer { from: *from, to })
+            });
+            let answer = answer.ok_or_else(|| invalid(format!("answer of {base} is cut")))?;
+            Ok((base, answer))
+        };
+        self.entries("answers")?.into_iter().map(read).collect()
     }
 
     /// paru may install this package from here on.

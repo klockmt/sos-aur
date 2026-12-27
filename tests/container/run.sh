@@ -49,7 +49,7 @@ readonly scenarios=(
     scan_quiet scan_listed_package scan_install_script scan_hook
     scan_altered_binary scan_ordinary_differences scan_setuid_added
     scan_gone_from_aur scan_recipe_turned scan_unowned scan_offline
-    scan_interrupted paru_devel_git paru_split paru_local
+    scan_interrupted paru_targets paru_devel_git paru_split paru_local
     paru_enabled paru_interrupted
 )
 

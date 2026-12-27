@@ -348,11 +348,19 @@ def rpc_reply(query):
     wanted = params.get("arg[]", []) + params.get("arg", [])
     catalog = json.loads(CATALOG.read_text())
     found = [catalog[n] for n in wanted if n in catalog] if "info" in kind else []
+    if kind == "search":
+        found = [e for n, e in catalog.items() if any(term in n for term in wanted)]
     reply = {"version": 5, "type": kind, "resultcount": len(found), "results": found}
     return json.dumps(reply).encode()
 
 
 class AurHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Tells a scenario who asked, and under which address.
+        headers = getattr(self, "headers", None) or {}
+        caller = f'{headers.get("User-Agent")} {headers.get("Host")}'
+        super().log_message(f"{format} %s", *args, caller)
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         # Lets the RPC fail for sos-aur alone, while paru still resolves.
