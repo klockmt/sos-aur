@@ -4,20 +4,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::after::item::{Item, Kind};
 use crate::after::pacman::Pacman;
 use crate::after::places::{Subject, subject_of};
 use crate::after::snapshot::{Snapshot, Sources};
-use crate::sanitize::printable;
 use crate::verdict::{Finding, Severity};
 
 use super::programs::{self, Command};
+use super::reading::{closed, compiled, executable, text, user_owned, walked};
 
-/// Larger than any real unit or settings file.
-const MAX_TEXT: u64 = 1 << 20;
 const TEMPORARY: [&str; 4] = ["/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/"];
 /// Where packages put their files and administrators do not.
 const VENDOR: [&str; 2] = ["usr/lib", "usr/share"];
@@ -119,56 +116,6 @@ fn preload(sources: &Sources, system: &mut System) {
     }
 }
 
-/// Directories this user cannot list. Outside the home that is normal, and
-/// said in one line.
-fn closed(sources: &Sources, snapshot: &Snapshot, system: &mut System) {
-    let items = snapshot.items.iter();
-    let closed = items.filter(|(_, item)| matches!(item.kind, Kind::Closed(_)));
-    let (own, others): (Vec<&PathBuf>, Vec<&PathBuf>) = closed
-        .map(|(path, _)| path)
-        .partition(|path| user_owned(sources, path));
-    let own = own
-        .iter()
-        .map(|path| format!("{}: cannot list it", path.display()));
-    system.unchecked.extend(own);
-    let others: Vec<String> = others
-        .iter()
-        .map(|path| path.display().to_string())
-        .collect();
-    if !others.is_empty() {
-        let why = format!("only root can list {}", others.join(", "));
-        system.unchecked.insert(why);
-    }
-}
-
-/// What the reading of the places missed (cut places, what pacman could not
-/// say), less what the line of the closed directories already covers.
-fn walked(snapshot: &Snapshot, system: &mut System) {
-    let items = snapshot.items.iter();
-    let closed: Vec<String> = items
-        .filter(|(_, item)| matches!(item.kind, Kind::Closed(_)))
-        .map(|(path, _)| format!("{}/", printable(&path.display().to_string())))
-        .collect();
-    let said = |note: &&String| closed.iter().any(|dir| note.starts_with(dir));
-    let notes = snapshot.unchecked.iter().filter(|note| !said(note));
-    system.unchecked.extend(notes.cloned());
-}
-
-fn read(path: &Path) -> io::Result<String> {
-    let found = fs::metadata(path)?;
-    if !found.is_file() {
-        return Err(io::Error::other("not a plain file"));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(MAX_TEXT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_TEXT {
-        return Err(io::Error::other("larger than 1 MiB"));
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 /// The unowned files and links, with the programs of those that start some.
 fn entries(sources: &Sources, snapshot: &Snapshot, system: &mut System) -> Vec<Entry> {
     let unowned = snapshot.items.iter().filter(|(path, item)| {
@@ -183,12 +130,6 @@ fn entries(sources: &Sources, snapshot: &Snapshot, system: &mut System) -> Vec<E
 fn left_by_pacman(path: &Path) -> bool {
     path.extension()
         .is_some_and(|end| end == "pacnew" || end == "pacsave")
-}
-
-fn user_owned(sources: &Sources, path: &Path) -> bool {
-    let layout = &sources.layout;
-    let own = [&layout.home, &layout.config, &layout.data, &layout.state];
-    own.into_iter().flatten().any(|dir| path.starts_with(dir))
 }
 
 fn entry(
@@ -303,33 +244,6 @@ fn libraries(path: &Path, system: &mut System) {
         let message = format!("{path} makes libraries load from {from}");
         system.findings.push(found(Severity::Suspicious, message));
     }
-}
-
-/// What a file that says what to run says. It is read whatever it starts with:
-/// systemd and shells skip a bad first line and go on.
-fn text(path: &Path, system: &mut System) -> Option<String> {
-    // A link to a directory: what is in it is judged file by file.
-    if path.is_dir() {
-        return None;
-    }
-    match read(path) {
-        Ok(text) => Some(text),
-        Err(error) => {
-            unread(path, &error, system);
-            None
-        }
-    }
-}
-
-/// Only what is not there may be left unsaid.
-fn unread(path: &Path, error: &io::Error, system: &mut System) {
-    let why = match error.kind() {
-        io::ErrorKind::NotFound => return,
-        io::ErrorKind::PermissionDenied => "only root can read it".into(),
-        _ => format!("not read: {error}"),
-    };
-    let why = format!("{}: {why}", path.display());
-    system.unchecked.insert(why);
 }
 
 /// Which of the entries, and of what they run, a package owns after all.
@@ -448,21 +362,6 @@ fn administered(sources: &Sources, path: &Path) -> bool {
     ADMINISTERED
         .iter()
         .any(|dir| path.starts_with(root.join(dir)))
-}
-
-fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-fn compiled(path: &Path) -> bool {
-    // Opening a fifo would block.
-    if !path.is_file() {
-        return false;
-    }
-    let mut head = [0; 4];
-    let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
-    read.is_ok() && head == *b"\x7fELF"
 }
 
 #[cfg(test)]
