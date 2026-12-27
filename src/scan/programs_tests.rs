@@ -43,3 +43,33 @@ fn hooks_udev_rules_modprobe_and_cron_are_read() {
         [["/var/tmp/c", "/dev/null"]]
     );
 }
+
+#[test]
+fn a_continued_line_is_one_line() {
+    let unit = "[Service]\nExecStart=/usr/bin/sh \\\n# between\n  /tmp/x\n";
+    let found = commands(Path::new("/etc/systemd/system/a.service"), unit, None);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].paths, ["/usr/bin/sh", "/tmp/x"]);
+    assert!(found[0].interpreted);
+    assert_eq!(paths("/etc/profile", "sh /tm\\\np/x\n"), [["/tmp/x"]]);
+    let udev = "RUN+=\"/bin/sh \\\n/tmp/u\"\n";
+    assert_eq!(
+        paths("/etc/udev/rules.d/1.rules", udev),
+        [["/bin/sh", "/tmp/u"]]
+    );
+    // An escaped backslash, and a comment, end their line.
+    assert_eq!(paths("/etc/profile", "a \\\\\n/tmp/y\n"), [["/tmp/y"]]);
+    assert_eq!(paths("/etc/profile", "# a \\\n/tmp/z\n"), [["/tmp/z"]]);
+}
+
+#[test]
+fn a_units_specifiers_for_temporary_and_runtime_places_are_filled_in() {
+    let unit = "[Service]\nExecStart=%T/a %V/b %t/c %%T/d\n";
+    let system = paths("/etc/systemd/system/a.service", unit);
+    assert_eq!(system, [["/tmp/a", "/var/tmp/b", "/run/c"]]);
+    let user = paths("/home/u/.config/systemd/user/a.service", unit);
+    let runtime = format!("/run/user/{}/c", rustix::process::getuid().as_raw());
+    assert_eq!(user[0][2], runtime);
+    // Cron reads `%` as a new line.
+    assert_eq!(paths("/etc/cron.d/a", "x /tmp/%T\n"), [["/tmp/%T"]]);
+}

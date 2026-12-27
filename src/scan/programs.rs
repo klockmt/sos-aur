@@ -24,13 +24,52 @@ pub struct Command {
 /// The command lines of the file at `path`. `home` stands for `%h`.
 pub fn commands(path: &Path, text: &str, home: Option<&Path>) -> Vec<Command> {
     let kind = Kind::of(path);
-    let lines = text.lines().map(str::trim);
-    let lines = lines.filter(|line| !line.starts_with(['#', ';']));
-    let values = lines.flat_map(|line| kind.values(line));
+    let glue = if kind == Kind::Keyed { " " } else { "" };
+    let lines = joined(text, glue);
+    let values = lines.iter().flat_map(|line| kind.values(line));
+    let values = values.map(|value| specified(path, value));
     let commands = values.map(|value| command(&value, home));
     commands
         .filter(|command| !command.paths.is_empty())
         .collect()
+}
+
+/// The lines, each with what continues it, and no comments: systemd lets those
+/// sit inside a continued line.
+pub(super) fn joined(text: &str, glue: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut pending = String::new();
+    let comment = |line: &&str| line.trim_start().starts_with(['#', ';']);
+    for line in text.lines().filter(|line| !comment(line)) {
+        let slashes = line.len() - line.trim_end_matches('\\').len();
+        if slashes % 2 == 1 {
+            pending.push_str(&line[..line.len() - 1]);
+            pending.push_str(glue);
+            continue;
+        }
+        pending.push_str(line);
+        lines.push(std::mem::take(&mut pending).trim().to_string());
+    }
+    lines.extend((!pending.is_empty()).then(|| pending.trim().to_string()));
+    lines
+}
+
+/// `value` with systemd's specifiers for temporary and runtime directories
+/// filled in, in a file systemd reads.
+fn specified(path: &Path, value: String) -> String {
+    let path = path.to_string_lossy();
+    if !path.contains("systemd/") || !value.contains('%') {
+        return value;
+    }
+    let runtime = match path.contains("systemd/user") {
+        true => format!("/run/user/{}", rustix::process::getuid().as_raw()),
+        false => "/run".into(),
+    };
+    let parts = value.split("%%").map(|part| {
+        let part = part.replace("%T", "/tmp").replace("%V", "/var/tmp");
+        part.replace("%t", &runtime)
+    });
+    parts.collect::<Vec<_>>().join("%%")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
