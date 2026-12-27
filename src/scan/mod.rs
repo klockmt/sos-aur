@@ -206,14 +206,16 @@ fn compared(list: &List) -> String {
     )
 }
 
-/// Empty without a log to read: then only the database dates an install.
-fn log(path: &Path) -> String {
-    let small = fs::metadata(path).is_ok_and(|found| found.len() <= MAX_LOG);
-    let text = small
-        .then(|| fs::read(path).ok())
-        .flatten()
-        .unwrap_or_default();
-    String::from_utf8_lossy(&text).into_owned()
+/// pacman's log, which alone keeps the installs an upgrade has since replaced.
+fn log(path: &Path) -> Result<String, String> {
+    let at = path.display();
+    let failed = |why: String| format!("pacman's log {at}: {why}");
+    let found = fs::metadata(path).map_err(|error| failed(error.to_string()))?;
+    if found.len() > MAX_LOG {
+        return Err(failed("larger than 64 MiB".into()));
+    }
+    let text = fs::read(path).map_err(|error| failed(error.to_string()))?;
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 #[cfg(test)]

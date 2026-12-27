@@ -8,7 +8,7 @@ use crate::verdict::{Finding, Report, Severity};
 
 use super::elsewhere;
 use super::foreign::Installed;
-use super::listed::{List, Listed};
+use super::listed::{self, List, Listed};
 use super::local::{Checker, Local};
 use super::old_download::Said;
 use super::recipe::{Examined, Recipes};
@@ -21,7 +21,8 @@ pub struct One<'a> {
     pub recipes: Recipes<'a>,
     /// `None` when it could not be read; the scan says so.
     pub list: Option<&'a List>,
-    pub log: String,
+    /// Why, when it cannot be read.
+    pub log: Result<String, String>,
     /// The base of each package the AUR has, or why it could not be asked.
     pub aur: &'a Result<BTreeMap<String, String>, String>,
     pub records: &'a dyn Records,
@@ -44,16 +45,31 @@ impl One<'_> {
     }
 
     fn on_the_list(&self, installed: &Installed, package: &mut Package) {
-        match self.list.map(|list| list.judge(installed, &self.log)) {
+        let log = self.log.as_deref().unwrap_or_default();
+        match self.list.map(|list| list.judge(installed, log)) {
             Some(Listed::During(why)) => package.findings.push(compromised(installed, &why)),
-            Some(Listed::Named) => {
+            Some(Listed::Named) => self.named_only(installed, package),
+            Some(Listed::No) | None => {}
+        }
+    }
+
+    /// Listed, with nothing showing that it went in during the attack: said to
+    /// have gone in outside it only when something could have shown it.
+    fn named_only(&self, installed: &Installed, package: &mut Package) {
+        match &self.log {
+            Err(why) if !listed::last_before_the_attack(installed) => {
+                let why = format!(
+                    "it is on the June 2026 list of compromised packages, and whether it was \
+                     installed during the attack cannot be told without {why}"
+                );
+                package.unchecked.insert(why);
+            }
+            _ => {
                 let heading = "on the June 2026 list of compromised packages, but installed \
                                outside the attack";
-                package
-                    .noted
-                    .insert((heading.into(), installed.name.clone()));
+                let about = installed.name.clone();
+                package.noted.insert((heading.into(), about));
             }
-            Some(Listed::No) | None => {}
         }
     }
 

@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -13,6 +14,8 @@ use crate::test_fakes::FakeRecords;
 struct Offline {
     foreign: &'static str,
     ran: RefCell<Vec<&'static str>>,
+    /// What curl brings, when anything.
+    list: String,
 }
 
 impl Runner for Offline {
@@ -25,6 +28,7 @@ impl Runner for Offline {
         let (status, stdout) = match (call.program, first) {
             ("pacman", Some("-Qm")) if self.foreign.is_empty() => (1, ""),
             ("pacman", Some("-Qm")) => (0, self.foreign),
+            ("curl", _) if !self.list.is_empty() => (0, self.list.as_str()),
             ("curl", _) => (6, ""),
             ("traur", _) => (
                 0,
@@ -62,6 +66,7 @@ fn offline(foreign: &'static str) -> Rc<Offline> {
     Rc::new(Offline {
         foreign,
         ran: RefCell::default(),
+        list: String::new(),
     })
 }
 
@@ -114,4 +119,57 @@ fn a_signal_ends_the_scan() {
     let system = FakeSystem::new();
     let error = scan(&system, &offline(""), true).expect_err("stopped");
     assert_eq!(error, "interrupted");
+}
+
+/// Scans `pkg`, a listed package, last installed at `installed`, after `log`
+/// had its way with pacman's log.
+fn listed_package(installed: u64, log: fn(&FakeSystem)) -> Package {
+    let system = FakeSystem::new();
+    system.write("usr/share/pkg/a", "a");
+    system.install("pkg-1-1", &["usr/share/pkg/a"]);
+    let desc = format!("%NAME%\npkg\n\n%INSTALLDATE%\n{installed}\n");
+    system.write("var/lib/pacman/local/pkg-1-1/desc", &desc);
+    let names: String = (0..1000).map(|number| format!("n{number}\n")).collect();
+    let runner = Rc::new(Offline {
+        foreign: "pkg 1-1\n",
+        ran: RefCell::default(),
+        list: format!("```\npkg\n{names}```\n"),
+    });
+    log(&system);
+    let mut scanned = scan(&system, &runner, false).expect("scan");
+    scanned.packages.remove(0)
+}
+
+fn told_outside(package: &Package) -> bool {
+    let mut headings = package.noted.iter().map(|(heading, _)| heading);
+    headings.any(|heading| heading.contains("outside the attack"))
+}
+
+fn told_unknown(package: &Package) -> bool {
+    let mut reasons = package.unchecked.iter();
+    reasons.any(|why| why.contains("compromised packages") && why.contains("pacman's log"))
+}
+
+#[test]
+fn without_pacmans_log_a_listed_package_is_not_said_to_be_outside_the_attack() {
+    let after = 1_790_000_000;
+    let missing = listed_package(after, |system| system.remove("var/log/pacman.log"));
+    let huge = listed_package(after, |system| {
+        let path = system.path("var/log/pacman.log");
+        let log = fs::File::options().write(true).open(path).expect("log");
+        log.set_len(MAX_LOG + 1).expect("size");
+    });
+    for package in [missing, huge] {
+        assert!(!told_outside(&package), "{package:?}");
+        assert!(told_unknown(&package), "{package:?}");
+    }
+}
+
+#[test]
+fn the_log_is_not_needed_for_what_the_database_already_shows() {
+    let gone = |system: &FakeSystem| system.remove("var/log/pacman.log");
+    let before = listed_package(1_780_000_000, gone);
+    assert!(told_outside(&before), "{before:?}");
+    let read = listed_package(1_790_000_000, |_| ());
+    assert!(told_outside(&read), "{read:?}");
 }

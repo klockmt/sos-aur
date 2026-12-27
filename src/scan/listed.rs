@@ -140,6 +140,11 @@ impl List {
     }
 }
 
+/// Whether the last install is older than the attack, so none fell in it.
+pub fn last_before_the_attack(package: &Installed) -> bool {
+    package.installed.is_some_and(|at| at < SINCE)
+}
+
 /// The first line that shows `name` going in during the attack. Scripts cannot
 /// write `[ALPM]` lines.
 fn logged<'a>(log: &'a str, name: &str) -> Option<&'a str> {
