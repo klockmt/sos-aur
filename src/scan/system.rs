@@ -132,7 +132,8 @@ fn preload(sources: &Sources, system: &mut System) {
 /// The unowned files and links, with the programs of those that start some.
 fn entries(sources: &Sources, snapshot: &Snapshot, system: &mut System) -> Vec<Entry> {
     let unowned = snapshot.items.iter().filter(|(path, item)| {
-        let file = matches!(item.kind, Kind::File(_) | Kind::Link { .. });
+        // A fifo or socket where commands are read is told as not read.
+        let file = matches!(item.kind, Kind::File(_) | Kind::Link { .. } | Kind::Special);
         file && !snapshot.owners.contains_key(*path) && !left_by_pacman(path)
     });
     unowned

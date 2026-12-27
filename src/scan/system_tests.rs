@@ -483,3 +483,13 @@ fn a_passwd_line_that_is_not_understood_is_said() {
     let found = judged(&system);
     assert!(said(&found).contains("/etc/passwd"), "{found:?}");
 }
+
+#[test]
+fn something_other_than_a_file_where_commands_are_read_is_said() {
+    let system = FakeSystem::new();
+    system.dir("etc/profile.d");
+    let socket = system.path("etc/profile.d/x.sh");
+    let _socket = std::os::unix::net::UnixListener::bind(socket).expect("socket");
+    let found = judged(&system);
+    assert!(said(&found).contains("x.sh"), "{found:?}");
+}
