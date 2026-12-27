@@ -157,7 +157,9 @@ to look and how to undo; name the snap-pac snapshot when one exists.
   script cannot replace it.
 - The report says what differs, never who did it. A change is left out only when
   pacman's records show that a package installed in the run shipped exactly that,
-  or when it is a yes given at our own question during the run.
+  or when it is a yes given at our own question during the run. One edit counts as
+  shipped, in `scan` too: the `NetworkAccess` line traur sets in its own hook right
+  after its install, when undoing it gives back the shipped hash.
 - What needs root to read is named in one line: for a file, only whether it
   changed; for a directory, only what was added or removed directly in it.
 - Contents are never kept or shown, only their hash. Without a "before" the

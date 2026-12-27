@@ -113,7 +113,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the install (a changed Python cache is only mentioned), and the recipe the AUR
   has now. Each package is dangerous, suspicious, not checked or clean. Programs
   that system entries no package owns run are named, even when nothing is wrong
-  with them, and so are those of foreign packages. What only root can read is
+  with them, and so are those of foreign packages. The one line traur itself sets
+  in its pacman hook on CachyOS is not a change. What only root can read is
   said and does not count. Exit status: 0 nothing to look at, 1 something to look
   at, 3 nothing found but not all could be checked, 2 error.
 - A report after the install, on standard error, when AUR packages were installed

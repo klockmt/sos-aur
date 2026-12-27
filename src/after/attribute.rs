@@ -14,6 +14,7 @@ use super::mtree::{self, Shipped};
 use super::pacman::{Pacman, name_of};
 use super::places::{Subject, subject_of};
 use super::snapshot::{Snapshot, Sources, real_name};
+use super::traur_hook;
 use super::walk;
 use crate::runner::Runner;
 
@@ -207,7 +208,9 @@ impl<'a> Comparison<'a> {
             Kind::File(content) => {
                 shipped.kind == "file"
                     && item.mode == shipped.mode
-                    && hex(content, at).is_some_and(|hash| hash == shipped.sha256)
+                    && hex(content, at).is_some_and(|hash| {
+                        hash == shipped.sha256 || traur_hook::only_set(at, &hash, &shipped.sha256)
+                    })
             }
             Kind::Link { to, .. } => shipped.kind == "link" && *to == shipped.link,
             Kind::Dir => shipped.kind == "dir" && item.mode == shipped.mode,

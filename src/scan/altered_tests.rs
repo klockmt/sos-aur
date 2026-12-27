@@ -1,4 +1,7 @@
+use sha2::{Digest, Sha256};
+
 use super::*;
+use crate::after::fake_system::FakeSystem;
 use crate::scan::fixture::{file, holding};
 
 #[test]
@@ -89,4 +92,22 @@ fn what_is_gone_is_noted() {
     let mut gone = file("x");
     gone.disk.kind = OnDisk::Missing;
     assert!(matches!(differences(&gone)[..], [Difference::Noted(_)]));
+}
+
+/// On CachyOS traur lets its own hook use the network, right after the install.
+#[test]
+fn the_line_traur_sets_in_its_own_hook_is_no_change() {
+    let hash = |text: &str| crate::archive::hex(&Sha256::digest(text));
+    let text = "[Action]\nExec = /usr/bin/traur-hook\n# NetworkAccess = allowed\n";
+    let set = text.replace("# Net", "Net");
+    let more = format!("{set}Exec = /tmp/x\n");
+    let system = FakeSystem::new();
+    for (name, now, changes) in [("traur", &set, 0), ("traur", &more, 1), ("other", &set, 1)] {
+        let relative = format!("usr/share/libalpm/hooks/{name}.hook");
+        system.write(&relative, now);
+        let mut hook = holding(file(&relative), Some(&hash(now)));
+        hook.path = system.path(&relative);
+        hook.shipped.sha256 = hash(text);
+        assert_eq!(differences(&hook).len(), changes, "{name}: {now}");
+    }
 }

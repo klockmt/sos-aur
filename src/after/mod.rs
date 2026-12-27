@@ -20,5 +20,6 @@ pub mod places;
 pub mod report;
 pub mod setup;
 pub mod snapshot;
+pub(crate) mod traur_hook;
 pub mod walk;
 pub mod watch;

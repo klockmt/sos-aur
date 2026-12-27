@@ -100,6 +100,27 @@ fn a_shipped_file_that_differs_from_what_was_shipped_is_told() {
     );
 }
 
+/// On CachyOS traur lets its own hook use the network, right after the install.
+#[test]
+fn the_line_traur_sets_in_its_own_hook_is_silent_and_any_other_told() {
+    let hook = "usr/share/libalpm/hooks/traur.hook";
+    let text = "[Action]\nExec = /usr/bin/traur-hook\n# NetworkAccess = allowed\n";
+    let set = text.replace("# Net", "Net");
+    let other = set.replace("traur-hook", "other");
+    for (now, expected) in [
+        (set, vec![]),
+        (other, vec![format!("{hook} altered traur")]),
+    ] {
+        let system = FakeSystem::new();
+        let found = told(&system, &["traur"], || {
+            system.write(hook, text);
+            system.install("traur-1-1", &[hook]);
+            system.write(hook, &now);
+        });
+        assert_eq!(entries(&system, &found), expected);
+    }
+}
+
 #[test]
 fn a_file_of_a_package_left_alone_is_told_when_changed_or_gone() {
     let system = FakeSystem::new();

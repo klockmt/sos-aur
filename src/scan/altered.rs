@@ -2,6 +2,8 @@
 //! what stands there now. Records that code running as root rewrote show
 //! nothing.
 
+use crate::after::traur_hook;
+
 use super::disk::Kind as OnDisk;
 use super::survey::File;
 
@@ -77,7 +79,7 @@ fn hashed(file: &File, hash: &str) -> Option<Difference> {
     if shipped.is_empty() {
         return Some(Difference::Unrecorded);
     }
-    if hash == shipped {
+    if hash == shipped || traur_hook::only_set(&file.path, hash, shipped) {
         return None;
     }
     Some(match file.backup {
