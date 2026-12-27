@@ -161,13 +161,23 @@ to look and how to undo; name the snap-pac snapshot when one exists.
 
 `enable`, `disable`, `check <package>`, `allow <package>`, `scan`.
 
-`scan` checks every installed foreign package: known compromised names and
-versions, the `.install` pacman stored, installed files, files altered since the
-install, the current AUR recipe, and system entries owned by no package. It
-removes nothing and runs only when called. Results: clean, suspicious,
-dangerous, not checked. A package absent from the AUR is "not in the AUR", not
-suspicious by itself. "Clean" means nothing known was found, not proof of
-safety.
+`scan` checks every installed foreign package and the system entries owned by no
+package. It changes nothing, needs no root and runs only when called. Results:
+clean, suspicious, dangerous, not checked. "Clean" means nothing known was found,
+not proof of safety. A package absent from the AUR is "not in the AUR", not
+suspicious by itself.
+- Compromised names come from the list Arch staff kept in June 2026. A name is
+  dangerous only if pacman's records show it built or installed from 9 to 15 June
+  2026, because names were given back to honest maintainers. traur judges the
+  name alone, so for the scan it gets an empty list when ours could be read.
+- Installed files go through the archive checks and are compared with pacman's
+  manifest. Rights and hooks that honest packages have are only mentioned.
+- The recipe is the one the AUR has now, which may not be the one installed.
+- Unowned entries are judged by what they run and, with traur, by their text.
+  Quiet ones that run a program of nobody's are named; the rest are counted.
+- What could not be read is said. Exit status: 0 nothing to look at, 1 something
+  to look at, 3 nothing found but not all was checked, 2 could not run. What
+  only root can read in the system's places does not change it.
 
 ## Versions
 
@@ -207,6 +217,11 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   `/opt`, `/boot`, other users' homes and setuid files outside the program
   directories; what happens after paru ends. Code running as root can forge
   pacman's records or stop the report.
+- The scan does not see: attacks after June 2026 that only a list would show;
+  code in compiled programs; a repository package's name used by a package built
+  elsewhere, since `pacman -Qm` goes by name; unowned ssh, sudo and polkit
+  settings; commands without a path or built from variables. Code running as root
+  can forge pacman's records.
 - `/usr/bin/paru` called directly and `paru -U` on an existing archive are not
   checked.
 
