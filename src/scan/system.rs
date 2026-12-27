@@ -24,6 +24,18 @@ const VENDOR: [&str; 2] = ["usr/lib", "usr/share"];
 /// Where an administrator puts their own programs.
 const ADMINISTERED: [&str; 2] = ["usr/local", "opt"];
 const SETUID: u32 = 0o6000;
+/// Besides systemd's generators.
+const RUN_ALL: [&str; 9] = [
+    "system-sleep",
+    "system-shutdown",
+    "dispatcher.d",
+    "cron.hourly",
+    "cron.daily",
+    "cron.weekly",
+    "cron.monthly",
+    "grub.d",
+    "install.d",
+];
 
 /// What the entries showed.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -190,7 +202,41 @@ fn entry(
     if fs::canonicalize(path).is_ok_and(|to| to == Path::new("/dev/null")) {
         return None;
     }
-    let (starts, alone) = match subject_of(&snapshot.watched, path) {
+    let (starts, alone) = match dropped_in(path) {
+        Some(why) => (false, Some(why)),
+        None => by_place(sources, snapshot, path, item, system),
+    };
+    // A binary already told for where it is has no lines to judge.
+    let binary = alone.is_some() && compiled(path);
+    let text = if starts && !binary {
+        text(path, system)
+    } else {
+        None
+    };
+    (text.is_some() || alone.is_some()).then(|| {
+        let text = text.unwrap_or_default();
+        let home = sources.layout.home.as_deref();
+        Entry {
+            path: path.into(),
+            user: user_owned(sources, path),
+            restarts: text.lines().any(|line| line.trim() == "Restart=always"),
+            commands: programs::commands(path, &text, home),
+            alone,
+            text,
+        }
+    })
+}
+
+/// Whether the entry is a file that says what to run, and what its place alone
+/// says of it.
+fn by_place(
+    sources: &Sources,
+    snapshot: &Snapshot,
+    path: &Path,
+    item: &Item,
+    system: &mut System,
+) -> (bool, Option<String>) {
+    match subject_of(&snapshot.watched, path) {
         Subject::Program => (false, program(sources, path, item)),
         // `preload` has read the other file of this subject.
         Subject::Preload if !path.ends_with("etc/ld.so.preload") => {
@@ -207,19 +253,19 @@ fn entry(
         | Subject::Login
         | Subject::Shell => (true, vendor(sources, path)),
         _ => (false, vendor(sources, path)),
-    };
-    let text = if starts { text(path, system) } else { None };
-    (text.is_some() || alone.is_some()).then(|| {
-        let text = text.unwrap_or_default();
-        let home = sources.layout.home.as_deref();
-        Entry {
-            path: path.into(),
-            user: user_owned(sources, path),
-            restarts: text.lines().any(|line| line.trim() == "Restart=always"),
-            commands: programs::commands(path, &text, home),
-            alone,
-            text,
-        }
+    }
+}
+
+/// A compiled program in a directory whose every program the system runs.
+fn dropped_in(path: &Path) -> Option<String> {
+    let mut dirs = path.parent()?.components();
+    let run = dirs.any(|dir| {
+        let name = dir.as_os_str().to_string_lossy();
+        name.ends_with("-generators") || RUN_ALL.contains(&name.as_ref())
+    });
+    (run && executable(path) && compiled(path)).then(|| {
+        let at = path.display();
+        format!("{at} is a compiled program no package owns, where the system runs what it finds")
     })
 }
 
@@ -259,14 +305,14 @@ fn libraries(path: &Path, system: &mut System) {
     }
 }
 
-/// What a file that says what to run says; a compiled one says nothing.
+/// What a file that says what to run says. It is read whatever it starts with:
+/// systemd and shells skip a bad first line and go on.
 fn text(path: &Path, system: &mut System) -> Option<String> {
     // A link to a directory: what is in it is judged file by file.
     if path.is_dir() {
         return None;
     }
     match read(path) {
-        Ok(text) if text.starts_with("\x7fELF") => Some(String::new()),
         Ok(text) => Some(text),
         Err(error) => {
             unread(path, &error, system);
@@ -410,6 +456,10 @@ fn executable(path: &Path) -> bool {
 }
 
 fn compiled(path: &Path) -> bool {
+    // Opening a fifo would block.
+    if !path.is_file() {
+        return false;
+    }
     let mut head = [0; 4];
     let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
     read.is_ok() && head == *b"\x7fELF"

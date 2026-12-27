@@ -320,3 +320,36 @@ fn a_closed_directory_in_the_home_is_said() {
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
     assert!(said(&found).contains("autostart"), "{found:?}");
 }
+
+#[test]
+fn a_file_read_as_text_is_read_whatever_its_first_bytes() {
+    let system = FakeSystem::new();
+    system.write(
+        "etc/systemd/system/a.service",
+        "\x7fELF\n[Service]\nExecStart=/tmp/a\n",
+    );
+    system.write("home/u/.bashrc", "\x7fELF\n/tmp/b &\n");
+    let said = messages(&judged(&system)).join("\n");
+    assert!(said.contains("runs /tmp/a"), "{said}");
+    assert!(said.contains("runs /tmp/b"), "{said}");
+}
+
+#[test]
+fn an_unowned_compiled_program_where_the_system_runs_what_it_finds_is_told() {
+    let system = FakeSystem::new();
+    let places = [
+        "etc/systemd/system-generators/g",
+        "etc/NetworkManager/dispatcher.d/d",
+        "usr/local/lib/systemd/system-sleep/s",
+        "etc/cron.daily/c",
+    ];
+    for place in places {
+        program_file(&system, place, "\x7fELF\0\0");
+    }
+    let found = judged(&system);
+    let said = messages(&found).join("\n");
+    for place in places {
+        assert!(said.contains(place), "{place}: {said}");
+    }
+    assert_eq!(found.findings.len(), places.len(), "{said}");
+}
