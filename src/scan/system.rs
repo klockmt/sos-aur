@@ -106,6 +106,11 @@ fn accounts(snapshot: &Snapshot, system: &mut System) {
         let message = format!("the user {} has uid 0, so it is a second root", user.name);
         found(Severity::Dangerous, message)
     }));
+    // glibc is more lenient than this reading.
+    let strange = snapshot.accounts.strange.iter().map(|(file, _)| {
+        format!("{file}: a line was not understood, so an account on it was not judged")
+    });
+    system.unchecked.extend(strange);
 }
 
 /// Anything in it is loaded into every program.

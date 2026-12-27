@@ -474,3 +474,12 @@ fn entries_running_a_program_of_your_own_are_named_once_under_it() {
         "{lines}"
     );
 }
+
+#[test]
+fn a_passwd_line_that_is_not_understood_is_said() {
+    let system = FakeSystem::new();
+    // glibc reads a space before the number; this reading does not.
+    system.append("etc/passwd", "toor:x: 0:0::/root:/bin/sh\n");
+    let found = judged(&system);
+    assert!(said(&found).contains("/etc/passwd"), "{found:?}");
+}
