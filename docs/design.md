@@ -190,6 +190,11 @@ suspicious by itself.
 
 1. v0.1: paru, everything above, build isolation included.
 2. v0.2: yay.
+   Then, on the same footing for other users: prebuilt repositories of AUR
+   packages such as chaotic-aur, for a list the user picks. makepkg never runs for
+   them, so it takes a pacman hook, and the archive and after-install checks. The
+   recipe hash in two of its packages matched no recipe found in the AUR or in
+   chaotic-aur's own git, so a clean recipe would not vouch for the archive.
 
 Out of scope: VirusTotal, AI analysis, graphical interface.
 
