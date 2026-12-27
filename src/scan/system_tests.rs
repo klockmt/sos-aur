@@ -99,7 +99,7 @@ fn the_shape_of_the_2026_persistence_in_a_home_is_told() {
     );
     let found = judged(&system);
     assert!(
-        messages(&found)[0].contains("restarts it for ever"),
+        messages(&found)[0].contains("restarts it (Restart=always)"),
         "{found:?}"
     );
 }
@@ -406,4 +406,30 @@ fn what_should_have_been_read_and_was_not_changes_the_status() {
     gone.pacman.database = system.path("nowhere");
     let unknown = judge(&gone, &snapshot, &|_, _| Ok(Vec::new()));
     assert_eq!(status(unknown), 3, "owners unknown: {snapshot:?}");
+}
+
+#[test]
+fn restart_is_read_as_systemd_reads_it() {
+    let restarts = [
+        "[Service]\nRestart = always\n",
+        "[Service]\nRestart=on-failure\n",
+        "[Service]\nRestart=no\nRestart=on-abort\n",
+        "[Service]\nRestart=always\nRestart=sometimes\n",
+        "[Service]\nRestart=always\n[Unit]\nRestart=no\n",
+    ];
+    let stays = [
+        "[Service]\nRestart=always\nRestart=no\n",
+        "[Unit]\nRestart=always\n",
+        "[Service]\nRestart=on-watchdog\n",
+        "[Service]\n#Restart=always\n",
+    ];
+    let cases = restarts.map(|text| (text, 1)).into_iter();
+    for (text, findings) in cases.chain(stays.map(|text| (text, 0))) {
+        let system = FakeSystem::new();
+        program_file(&system, "home/u/.cache/x", "\x7fELF");
+        let unit = format!("{text}[Service]\nExecStart=/home/u/.cache/x\n");
+        system.write("home/u/.config/systemd/user/x.service", &unit);
+        let found = judged(&system);
+        assert_eq!(found.findings.len(), findings, "{text:?}: {found:?}");
+    }
 }

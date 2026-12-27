@@ -34,9 +34,41 @@ pub fn commands(path: &Path, text: &str, home: Option<&Path>) -> Vec<Command> {
         .collect()
 }
 
+/// The values of `Restart=` that bring a program back after it stops or is
+/// killed.
+const RESTARTS: [&str; 5] = [
+    "always",
+    "on-success",
+    "on-failure",
+    "on-abnormal",
+    "on-abort",
+];
+/// The other values systemd knows; anything else it ignores.
+const STAYS: [&str; 2] = ["no", "on-watchdog"];
+
+/// The `Restart=` systemd acts on in a unit, if it brings the program back.
+pub fn restart(text: &str) -> Option<&'static str> {
+    let mut service = false;
+    let mut last = "no";
+    for line in joined(text, " ") {
+        if line.starts_with('[') {
+            service = line == "[Service]";
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !service || key.trim_end() != "Restart" {
+            continue;
+        }
+        let mut known = RESTARTS.iter().chain(&STAYS);
+        last = known.find(|one| **one == value.trim()).unwrap_or(&last);
+    }
+    RESTARTS.contains(&last).then_some(last)
+}
+
 /// The lines, each with what continues it, and no comments: systemd lets those
 /// sit inside a continued line.
-pub(super) fn joined(text: &str, glue: &str) -> Vec<String> {
+fn joined(text: &str, glue: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let mut pending = String::new();
     let comment = |line: &&str| line.trim_start().starts_with(['#', ';']);

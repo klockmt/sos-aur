@@ -55,7 +55,8 @@ struct Entry {
     path: PathBuf,
     /// The user's own, as opposed to the system's.
     user: bool,
-    restarts: bool,
+    /// The `Restart=` that brings its program back.
+    restarts: Option<&'static str>,
     commands: Vec<Command>,
     /// What to say of it whatever it runs.
     alone: Option<String>,
@@ -163,7 +164,7 @@ fn entry(
         Entry {
             path: path.into(),
             user: user_owned(sources, path),
-            restarts: text.lines().any(|line| line.trim() == "Restart=always"),
+            restarts: programs::restart(&text),
             commands: programs::commands(path, &text, home),
             alone,
             text,
@@ -340,14 +341,16 @@ fn run(
             return None;
         }
         let odd = match entry.user {
-            true => entry.restarts && compiled(&real),
+            true => entry.restarts.is_some() && compiled(&real),
             false => !administered(sources, &real),
         };
-        let why = match entry.user {
-            true => "a compiled program no package owns, and restarts it for ever",
-            false => "which no package owns",
-        };
-        odd.then(|| format!("{at} runs {path}, {why}"))
+        odd.then(|| match entry.restarts.filter(|_| entry.user) {
+            Some(restart) => format!(
+                "{at} runs {path}, a compiled program no package owns, and restarts it \
+                 (Restart={restart})"
+            ),
+            None => format!("{at} runs {path}, which no package owns"),
+        })
     })
 }
 
