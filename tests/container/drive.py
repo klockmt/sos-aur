@@ -12,7 +12,7 @@ import signal
 import sys
 import time
 
-TIMEOUT = 120
+TIMEOUT = int(os.environ.get("DRIVE_TIMEOUT", "120"))
 HANG_UP = b"<hang-up>"
 
 
