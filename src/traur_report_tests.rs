@@ -83,3 +83,22 @@ fn lines_are_kept_at_every_tier_and_role() {
     assert_eq!(scanned.seen, [seen]);
     assert!(scanned.report.findings.is_empty());
 }
+
+/// traur rates such an update Ok when nothing else is wrong with it.
+#[test]
+fn an_install_script_that_runs_something_new_is_asked_about_at_any_tier() {
+    let signal = |since: &str| {
+        format!(
+            r#"[{{"id":"T-UPDATE-NEW-ROOT-CODE","role":"Capability",
+                "description":"since {since}: install script now runs bash"}}]"#
+        )
+    };
+    for tier in ["Trusted", "Ok"] {
+        let found = report(tier, &signal("installed 1-1 (6c144da)")).expect(tier);
+        assert_eq!(found.verdict(), Verdict::Suspicious, "{tier}");
+        assert_eq!(found.findings.len(), 1, "{tier}");
+        // Nothing is installed to compare with.
+        let found = report(tier, &signal("previous commit")).expect(tier);
+        assert_eq!(found.verdict(), Verdict::Clean, "{tier}");
+    }
+}

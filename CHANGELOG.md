@@ -10,6 +10,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- An upgrade whose install script runs a command that the installed version's
+  did not is asked about, even when traur finds nothing wrong with it.
+
 - `sos-aur scan` checks every installed foreign package (the list of names
   compromised in June 2026, the stored install script and installed files,
   files changed since the install (a changed Python cache is only mentioned),

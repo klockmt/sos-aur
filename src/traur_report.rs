@@ -6,6 +6,8 @@ use serde_json::Value;
 use crate::verdict::{Finding, Report, Severity};
 
 const SCHEMA_VERSION: u64 = 2;
+/// The install script runs a command that an earlier one did not.
+const NEW_ROOT_CODE: &str = "T-UPDATE-NEW-ROOT-CODE";
 
 /// One traur scan: what it flags, and every line it matched at any tier.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,12 +70,29 @@ fn findings(value: &Value) -> Result<Report, String> {
         .as_array()
         .ok_or_else(|| format!("signals {}, expected a list", value["signals"]))?;
     let Some(severity) = severity(tier)? else {
-        return Ok(Report::default());
+        return Ok(Report {
+            findings: new_root_code(signals)?,
+            ..Report::default()
+        });
     };
     Ok(Report {
         findings: flagged(tier, severity, signals)?,
         ..Report::default()
     })
+}
+
+/// What an accepted package starts to run as root is asked about even when traur
+/// finds the command itself harmless. It says "since previous commit" instead
+/// when the package is not installed.
+fn new_root_code(signals: &[Value]) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for signal in signals {
+        let updated = text(signal, "description")?.starts_with("since installed ");
+        if updated && text(signal, "id")? == NEW_ROOT_CODE {
+            findings.push(finding(signal, Severity::Suspicious)?);
+        }
+    }
+    Ok(findings)
 }
 
 fn flagged(tier: &str, severity: Severity, signals: &[Value]) -> Result<Vec<Finding>, String> {
