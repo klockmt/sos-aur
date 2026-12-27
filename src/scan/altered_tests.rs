@@ -22,7 +22,13 @@ fn a_changed_program_is_told_and_a_changed_setting_only_noted() {
 #[test]
 fn python_caches_may_change() {
     let cache = holding(file("usr/lib/p/__pycache__/a.cpython-3.pyc"), Some("bb"));
-    assert!(differences(&cache).is_empty());
+    let noted = Difference::Noted("Python caches that differ from the package's");
+    assert_eq!(differences(&cache), [noted]);
+    let mut gone = file("usr/lib/p/__pycache__/a.cpython-3.pyc");
+    gone.disk.kind = OnDisk::Missing;
+    assert_eq!(differences(&gone), [noted]);
+    let sealed = holding(file("usr/lib/p/__pycache__/a.cpython-3.pyc"), None);
+    assert_eq!(differences(&sealed), [Difference::Unread]);
     let odd = holding(file("usr/lib/p/a.pyc"), Some("bb"));
     assert_eq!(differences(&odd).len(), 1);
 }

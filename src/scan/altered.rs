@@ -23,13 +23,22 @@ pub enum Difference {
 }
 
 pub fn differences(file: &File) -> Vec<Difference> {
-    if is_cache(&file.relative) {
-        return Vec::new();
-    }
     let mut found = Vec::new();
     found.extend(content(file));
     found.extend(rights(file));
+    if is_cache(&file.relative) {
+        found.iter_mut().for_each(only_noted);
+        found.dedup();
+    }
     found
+}
+
+/// A changed cache is still code that programs load, so it is mentioned. What
+/// could not be compared stays as it is.
+fn only_noted(difference: &mut Difference) {
+    if matches!(difference, Difference::Found(..) | Difference::Noted(_)) {
+        *difference = Difference::Noted("Python caches that differ from the package's");
+    }
 }
 
 /// Python rewrites these when it pleases.
