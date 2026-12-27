@@ -28,10 +28,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::after::snapshot::Sources;
-use crate::built::BuiltArchives;
+use crate::built::{self, BuiltArchives};
 use crate::builtin::{self, Outside};
 use crate::checks::Checks;
 use crate::origin::github::Releases;
+use crate::traur::Traur;
+use crate::verdict::Severity;
 
 use foreign::Installed;
 use listed::List;
@@ -66,7 +68,11 @@ impl Scan<'_> {
         self.go_on()?;
         (self.progress)("system entries");
         match self.sources.take() {
-            Ok(snapshot) => scanned.system = system::judge(self.sources, &snapshot),
+            Ok(snapshot) => {
+                let traur = Traur::new(self.outside.runner.clone());
+                let read = |path: &str, text: &str| malicious(&traur, path, text);
+                scanned.system = system::judge(self.sources, &snapshot, &read);
+            }
             Err(why) => drop(scanned.unchecked.insert(format!("system entries: {why}"))),
         }
         // A signal may have ended a program the last step ran.
@@ -167,6 +173,23 @@ impl Scan<'_> {
             }
         }
     }
+}
+
+/// More than traur reads in one scan of a file and its copies.
+const MAX_READ: usize = 256 << 10;
+
+/// What traur calls malicious in the text of an entry; anything milder is what
+/// many honest ones do.
+fn malicious(traur: &Traur, path: &str, text: &str) -> Result<Vec<String>, String> {
+    let Some(file) = built::for_traur(path, text.into()) else {
+        return Ok(Vec::new());
+    };
+    if file.text.len() > MAX_READ {
+        return Err(format!("{path} is longer than {MAX_READ} bytes"));
+    }
+    let findings = traur.text_findings(&file, path)?.into_iter();
+    let malicious = findings.filter(|finding| finding.severity == Severity::Dangerous);
+    Ok(malicious.map(|finding| finding.message).collect())
 }
 
 fn compared(list: &List) -> String {

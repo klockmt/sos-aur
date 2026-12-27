@@ -43,6 +43,7 @@ use links::Links;
 use pkginfo::{Declared, PkgInfo};
 use privilege::Privilege;
 use referenced::Referenced;
+pub(crate) use script::for_traur;
 use script::{Scripts, When};
 
 const DATABASE: &str = "/var/lib/pacman";

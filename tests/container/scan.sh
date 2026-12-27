@@ -203,20 +203,24 @@ scan_recipe_turned() {
     expect_output 'fake malicious'
 }
 
-# What no package owns: a library for every program, and the shape the June
-# 2026 attack left behind as root.
+# What no package owns: a library for every program, the shape the June 2026
+# attack left behind as root, and a unit that itself downloads and runs.
 scan_unowned() {
     use_scan
+    use_real_traur
     sudo install -D /usr/bin/true /var/lib/abc/abc
     printf '[Service]\nExecStart=/var/lib/abc/abc\nRestart=always\n' |
         sudo tee /etc/systemd/system/abc.service >/dev/null
+    printf '[Service]\nExecStart=/usr/bin/sh -c "%s"\n' "$downloads_and_runs" |
+        sudo tee /etc/systemd/system/fetch.service >/dev/null
     echo /tmp/none.so | sudo tee /etc/ld.so.preload >/dev/null
     run_scan
     sudo rm /etc/ld.so.preload
     expect_status 1
-    expect_output 'sos-aur scan: 0 foreign packages: 2 system entries to look at'
+    expect_output '3 system entries to look at'
     expect_output '/etc/ld.so.preload loads /tmp/none.so into every program'
     expect_output 'abc.service runs /var/lib/abc/abc'
+    expect_output 'fetch.service: traur:'
 }
 
 # Local checks still run; nothing is cloned; and the release build reads the

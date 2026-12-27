@@ -33,6 +33,10 @@ pub struct System {
     pub unlisted: usize,
 }
 
+/// What traur calls malicious in a file, given by its path below the root and
+/// its text.
+pub type Reader<'a> = dyn Fn(&str, &str) -> Result<Vec<String>, String> + 'a;
+
 /// One unowned entry and what it would run.
 struct Entry {
     path: PathBuf,
@@ -42,9 +46,10 @@ struct Entry {
     commands: Vec<Command>,
     /// What to say of it whatever it runs.
     alone: Option<String>,
+    text: String,
 }
 
-pub fn judge(sources: &Sources, snapshot: &Snapshot) -> System {
+pub fn judge(sources: &Sources, snapshot: &Snapshot, traur: &Reader<'_>) -> System {
     let mut system = System::default();
     accounts(snapshot, &mut system);
     preload(sources, &mut system);
@@ -53,7 +58,7 @@ pub fn judge(sources: &Sources, snapshot: &Snapshot) -> System {
     match owned(sources, snapshot, &entries) {
         Ok(owned) => entries
             .iter()
-            .for_each(|entry| one(sources, &owned, entry, &mut system)),
+            .for_each(|entry| one(sources, &owned, entry, traur, &mut system)),
         Err(why) => {
             system.unchecked.insert(why);
         }
@@ -196,6 +201,7 @@ fn entry(
             restarts: text.lines().any(|line| line.trim() == "Restart=always"),
             commands: programs::commands(path, &text, home),
             alone,
+            text,
         }
     })
 }
@@ -268,7 +274,13 @@ fn owned(
     Ok(owners.into_keys().collect())
 }
 
-fn one(sources: &Sources, owned: &BTreeSet<PathBuf>, entry: &Entry, system: &mut System) {
+fn one(
+    sources: &Sources,
+    owned: &BTreeSet<PathBuf>,
+    entry: &Entry,
+    traur: &Reader<'_>,
+    system: &mut System,
+) {
     let target = fs::canonicalize(&entry.path).ok();
     if target.is_some_and(|to| owned.contains(&to)) {
         return;
@@ -277,10 +289,42 @@ fn one(sources: &Sources, owned: &BTreeSet<PathBuf>, entry: &Entry, system: &mut
         .commands
         .iter()
         .find_map(|command| run(sources, owned, entry, command));
-    let finding = run.or_else(|| entry.alone.clone());
-    match finding {
-        Some(message) => system.findings.push(found(Severity::Suspicious, message)),
-        None => system.unlisted += 1,
+    let mut said: Vec<String> = run.or_else(|| entry.alone.clone()).into_iter().collect();
+    said.extend(read_by(traur, sources, entry, system));
+    if said.is_empty() {
+        system.unlisted += 1;
+    }
+    let said = said.into_iter();
+    let findings = said.map(|message| found(Severity::Suspicious, message));
+    system.findings.extend(findings);
+}
+
+/// What the entry itself does, which its places and programs do not show.
+fn read_by(
+    traur: &Reader<'_>,
+    sources: &Sources,
+    entry: &Entry,
+    system: &mut System,
+) -> Vec<String> {
+    let root = &sources.layout.system;
+    let below = entry.path.strip_prefix(root).unwrap_or(&entry.path);
+    let mut below = below.to_string_lossy().into_owned();
+    // A user's own unit is read like the system's.
+    if entry.user && below.contains("systemd/") {
+        let name = entry.path.file_name().unwrap_or_default();
+        below = format!("etc/systemd/user/{}", name.to_string_lossy());
+    }
+    let at = entry.path.display();
+    match traur(&below, &entry.text) {
+        Ok(said) => said
+            .into_iter()
+            .map(|what| format!("{at}: {what}"))
+            .collect(),
+        Err(why) => {
+            let why = format!("what entries no package owns do, the traur check failed: {why}");
+            system.unchecked.insert(why);
+            Vec::new()
+        }
     }
 }
 

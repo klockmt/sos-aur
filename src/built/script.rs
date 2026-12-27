@@ -91,12 +91,7 @@ impl<'a> Scripts<'a> {
         let Some(text) = text_of(entry) else {
             return unreadable(entry, found);
         };
-        let path = place::resolved(&entry.path);
-        let file = match script_name(&path, &text) {
-            Some(name) => text_file(name.into(), text),
-            None => text_file("commands.sh".into(), exec::script(&path, &text)),
-        };
-        if !file.text.is_empty() {
+        if let Some(file) = for_traur(&entry.path, text) {
             self.scan(entry, file, when, &|_| false, found);
         }
     }
@@ -123,6 +118,17 @@ impl<'a> Scripts<'a> {
             Err(why) => found.push(failed(entry, &found.package, why)),
         }
     }
+}
+
+/// The file at `path` below the root as traur is to read it; `None` when it
+/// holds no command worth reading.
+pub fn for_traur(path: &str, text: String) -> Option<TextFile> {
+    let path = place::resolved(path);
+    let file = match script_name(&path, &text) {
+        Some(name) => text_file(name.into(), text),
+        None => text_file("commands.sh".into(), exec::script(&path, &text)),
+    };
+    (!file.text.is_empty()).then_some(file)
 }
 
 fn over_limit(entry: &Entry, found: &mut Found) {
