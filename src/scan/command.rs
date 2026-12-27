@@ -19,6 +19,7 @@ use crate::shim;
 use crate::supervise;
 
 use super::report::{Scanned, exit, render};
+use super::stop::UntilStopped;
 use super::traur_cache::OwnCache;
 use super::{Scan, listed};
 
@@ -64,13 +65,16 @@ fn watch_signals() -> Result<Arc<AtomicBool>, String> {
     Ok(stop)
 }
 
-fn scanned(stop: &AtomicBool) -> Result<Scanned, String> {
+fn scanned(stop: &Arc<AtomicBool>) -> Result<Scanned, String> {
     let urls = aur_urls::resolve(&AurSettings::default(), &shim::load_conf()?.aur);
     let cache = PrivateDir::create(&env::temp_dir())
         .map_err(|error| format!("no temporary directory: {error}"))?;
-    let runner = Rc::new(OwnCache {
-        inner: SystemRunner::from_env(),
-        home: cache.path().into(),
+    let runner = Rc::new(UntilStopped {
+        inner: OwnCache {
+            inner: SystemRunner::from_env(),
+            home: cache.path().into(),
+        },
+        stop: Arc::clone(stop),
     });
     let outside = Outside::with_runner(runner, urls.rpc.clone())?;
     let sources = sources(&outside)?;
