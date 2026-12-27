@@ -11,6 +11,7 @@ use crate::after::item::{Item, Kind};
 use crate::after::pacman::Pacman;
 use crate::after::places::{Subject, subject_of};
 use crate::after::snapshot::{Snapshot, Sources};
+use crate::sanitize::printable;
 use crate::verdict::{Finding, Severity};
 
 use super::programs::{self, Command};
@@ -54,6 +55,7 @@ pub fn judge(sources: &Sources, snapshot: &Snapshot, traur: &Reader<'_>) -> Syst
     accounts(snapshot, &mut system);
     preload(sources, &mut system);
     closed(sources, snapshot, &mut system);
+    walked(snapshot, &mut system);
     let entries = entries(sources, snapshot, &mut system);
     match owned(sources, snapshot, &entries) {
         Ok(owned) => entries
@@ -126,6 +128,19 @@ fn closed(sources: &Sources, snapshot: &Snapshot, system: &mut System) {
         let why = format!("only root can list {}", closed.join(", "));
         system.unchecked.insert(why);
     }
+}
+
+/// What the reading of the places missed (cut places, what pacman could not
+/// say), less what the line of the closed directories already covers.
+fn walked(snapshot: &Snapshot, system: &mut System) {
+    let items = snapshot.items.iter();
+    let closed: Vec<String> = items
+        .filter(|(_, item)| matches!(item.kind, Kind::Closed(_)))
+        .map(|(path, _)| format!("{}/", printable(&path.display().to_string())))
+        .collect();
+    let said = |note: &&String| closed.iter().any(|dir| note.starts_with(dir));
+    let notes = snapshot.unchecked.iter().filter(|note| !said(note));
+    system.unchecked.extend(notes.cloned());
 }
 
 fn read(path: &Path) -> io::Result<String> {

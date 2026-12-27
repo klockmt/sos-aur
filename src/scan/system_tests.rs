@@ -226,3 +226,45 @@ fn without_traur_the_entries_are_not_checked() {
         "{found:?}"
     );
 }
+
+#[test]
+fn what_the_snapshot_could_not_look_at_is_said() {
+    let system = FakeSystem::new();
+    for number in 0..20_001 {
+        system.write(&format!("etc/profile.d/{number}"), "");
+    }
+    let mut sources = system.sources();
+    let asked = "pacman's DBPath could not be asked: x";
+    sources.unchecked.insert(asked.into());
+    let snapshot = sources.take().expect("snapshot");
+    let found = judge(&sources, &snapshot, &|_, _| Ok(Vec::new()));
+    let said = found
+        .unchecked
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(said.contains(asked), "{said}");
+    assert!(
+        said.contains("etc/profile.d: more than 20000 entries"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_closed_directory_is_not_said_a_second_time_for_what_is_in_it() {
+    let system = FakeSystem::new();
+    system.dir("etc/sudoers.d");
+    let closed = system.path("etc/sudoers.d");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("mode");
+    let sources = system.sources();
+    let mut snapshot = sources.take().expect("snapshot");
+    let inside = format!(
+        "{}/x: cannot look at it: permission denied",
+        closed.display()
+    );
+    snapshot.unchecked.insert(inside);
+    let found = judge(&sources, &snapshot, &|_, _| Ok(Vec::new()));
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
+    assert_eq!(found.unchecked.len(), 1, "{found:?}");
+}
