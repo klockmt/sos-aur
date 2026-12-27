@@ -32,6 +32,8 @@ use private::{Private, User};
 use settings::Settings;
 pub use shared::Shared;
 
+const NO_IPV6: &str = "/proc/sys/net/ipv6/conf/default/disable_ipv6";
+
 /// Closes what paru or the shell left open, says that the sandbox is up, imports
 /// the recipe's keys, and runs makepkg. As a child: process 1 ignores a signal
 /// it sends itself, which is how makepkg stops after a failed command.
@@ -54,6 +56,9 @@ pub struct Host {
     pub uid: u32,
     pub gid: u32,
     pub resolv_conf: PathBuf,
+    /// Whether new network namespaces start with IPv6 off, as with the kernel
+    /// parameter `ipv6.disable_ipv6=1`.
+    pub no_ipv6: bool,
 }
 
 impl Host {
@@ -69,6 +74,7 @@ impl Host {
             uid: rustix::process::getuid().as_raw(),
             gid: rustix::process::getgid().as_raw(),
             resolv_conf: "/etc/resolv.conf".into(),
+            no_ipv6: fs::read_to_string(NO_IPV6).is_ok_and(|value| value.trim() == "1"),
         })
     }
 
@@ -244,6 +250,7 @@ fn network_of(
     let offered = HostNetwork {
         search_path: &host.search_path,
         resolv_conf: &host.resolv_conf,
+        no_ipv6: host.no_ipv6,
     };
     Network::prepare(dir, &offered, runner).map(Some)
 }

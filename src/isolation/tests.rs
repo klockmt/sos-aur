@@ -52,6 +52,7 @@ impl Fixture {
             uid: 1000,
             gid: 1000,
             resolv_conf: self.path("resolv.conf"),
+            no_ipv6: false,
         };
         let args = [OsString::from(arg)];
         let request = Request {

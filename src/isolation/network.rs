@@ -68,12 +68,15 @@ pub struct Network {
     /// The sandbox's resolv.conf, on the host.
     pub resolv_conf: PathBuf,
     forwards: Vec<Forward>,
+    no_ipv6: bool,
 }
 
 /// What the host offers: where programs are, and its resolv.conf.
 pub struct HostNetwork<'a> {
     pub search_path: &'a OsStr,
     pub resolv_conf: &'a Path,
+    /// The sandbox gets no IPv6 then: setting it up would fail.
+    pub no_ipv6: bool,
 }
 
 impl Network {
@@ -86,7 +89,7 @@ impl Network {
         let Resolver {
             resolv_conf: text,
             forwards,
-        } = dns::plan(&read_or_empty(host.resolv_conf)?, &own);
+        } = dns::plan(&nameservers(host)?, &own);
         let network = Self {
             setpriv,
             pasta,
@@ -94,6 +97,7 @@ impl Network {
             log: dir.join("pasta.log"),
             resolv_conf: dir.join("resolv.conf"),
             forwards,
+            no_ipv6: host.no_ipv6,
         };
         fs::write(&network.rules, filter::rules(&own))?;
         fs::write(&network.resolv_conf, text)?;
@@ -105,6 +109,9 @@ impl Network {
         let mut command = Command::new(&self.setpriv);
         command.args(["--pdeathsig", "KILL", "--"]).arg(&self.pasta);
         command.args(OPTIONS).args(["--ns-ifname", NS_INTERFACE]);
+        if self.no_ipv6 {
+            command.arg("--ipv4-only");
+        }
         for forward in &self.forwards {
             command
                 .arg("--dns-forward")
@@ -132,6 +139,16 @@ fn program(search_path: &OsStr, name: &str, package: &str) -> io::Result<PathBuf
             "{name} is not installed: install the {package} package"
         ))
     })
+}
+
+/// The host's resolv.conf, with only the nameservers the sandbox can reach.
+fn nameservers(host: &HostNetwork<'_>) -> io::Result<String> {
+    let text = read_or_empty(host.resolv_conf)?;
+    let unreachable = |line: &str| line.starts_with("nameserver") && line.contains(':');
+    let kept = text
+        .lines()
+        .filter(|line| !(host.no_ipv6 && unreachable(line)));
+    Ok(kept.map(|line| format!("{line}\n")).collect())
 }
 
 fn read_or_empty(path: &Path) -> io::Result<String> {

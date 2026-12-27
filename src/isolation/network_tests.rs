@@ -22,6 +22,10 @@ impl Fixture {
     }
 
     fn prepare(&self) -> io::Result<Network> {
+        self.prepare_with(false)
+    }
+
+    fn prepare_with(&self, no_ipv6: bool) -> io::Result<Network> {
         let runner = FakeRunner::replying([
             FakeRunner::says("local 10.0.0.2 dev eth0"),
             FakeRunner::says("local ::1 dev lo"),
@@ -30,6 +34,7 @@ impl Fixture {
         let host = HostNetwork {
             search_path: self.root.path().as_os_str(),
             resolv_conf: &resolv_conf,
+            no_ipv6,
         };
         Network::prepare(self.root.path(), &host, &runner)
     }
@@ -59,6 +64,21 @@ fn pasta_dies_with_us_and_opens_no_way_to_this_machine() {
         assert!(line.contains(wanted), "{wanted}: {line}");
     }
     assert!(!line.contains("--no-ndp"), "{line}");
+}
+
+#[test]
+fn without_ipv6_nothing_of_it_is_set_up() {
+    let fixture = Fixture::new(&["pasta", "setpriv"]);
+    let host = "nameserver ::1\nnameserver 127.0.0.1\nsearch a.example\n";
+    fs::write(fixture.root.path().join("host.conf"), host).expect("conf");
+    let network = fixture.prepare_with(true).expect("prepare");
+    let conf = fs::read_to_string(&network.resolv_conf).expect("conf");
+    assert_eq!(conf, "nameserver 169.254.1.53\nsearch a.example\n");
+    let line = line(&network);
+    assert!(line.contains(" --ipv4-only "), "{line}");
+    assert!(!line.contains("fd00:"), "{line}");
+    let network = fixture.prepare().expect("prepare");
+    assert!(!self::line(&network).contains("--ipv4-only"));
 }
 
 #[test]
