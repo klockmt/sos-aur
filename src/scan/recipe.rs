@@ -72,24 +72,32 @@ impl Recipes<'_> {
             clone_dir: &clone_dir,
             package_base: base,
         });
-        let declared = declared_version(&clone_dir);
-        let version = declared.as_ref().ok().cloned().flatten();
-        let moved_on = version.as_deref().is_some_and(|now| now != installed);
-        let old = match (declared, moved_on) {
-            (Err(why), _) => vec![Said::Unchecked(format!(
-                "the installed version was not compared with the recipe's: {why}"
-            ))],
-            (Ok(_), true) => {
-                old_download::check(runner, &self.releases, &clone_dir, base, installed)
-            }
-            (Ok(_), false) => Vec::new(),
-        };
+        let (version, old) = self.earlier(&clone_dir, base, installed);
         Ok(Examined {
             report,
             digests,
             version,
             old,
         })
+    }
+
+    /// The version the recipe declares, and what the download of the installed
+    /// one says when the recipe moved on.
+    fn earlier(&self, dir: &Path, base: &str, installed: &str) -> (Option<String>, Vec<Said>) {
+        let version = match declared_version(dir) {
+            Ok(version) => version,
+            Err(why) => {
+                let why =
+                    format!("the installed version was not compared with the recipe's: {why}");
+                return (None, vec![Said::Unchecked(why)]);
+            }
+        };
+        if version.as_deref().is_none_or(|now| now == installed) {
+            return (version, Vec::new());
+        }
+        let runner = self.outside.runner.as_ref();
+        let old = old_download::check(runner, &self.releases, dir, base, installed);
+        (version, old)
     }
 }
 
