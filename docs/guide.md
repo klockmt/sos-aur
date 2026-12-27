@@ -262,6 +262,15 @@ it back on. `DRY_RUN=1 sos-aur disable` only shows what would be removed.
 - **A Makepkg setting.** `--makepkg conflicts with the gate` or
   `Makepkg = PATH in paru.conf conflicts with the gate`: remove it. `makepkg` and
   `/usr/bin/makepkg` are allowed.
+- **`lies inside ..., expected separate directories`.** `makepkg.conf` puts one of
+  `PKGDEST`, `SRCDEST`, `SRCPKGDEST`, `LOGDEST` and `BUILDDIR` inside another. Give
+  each its own directory, such as `~/makepkg/packages` and `~/makepkg/sources`.
+- **`Failed to source /build/config/pacman/makepkg.conf`.** Your own `makepkg.conf`
+  reads another file of your home, which the build does not see. Put its lines in
+  `makepkg.conf` itself.
+- **`Failed to open() /dev/net/tun`.** The kernel could not load the `tun` module.
+  After a kernel upgrade, reboot. With `kernel.modules_disabled=1`, load `tun` and
+  `nft_reject_inet` at boot (`/etc/modules-load.d`).
 - **Skipped because of `--noconfirm`.** `not asked because of --noconfirm`: run
   without it, or check the package first with `sos-aur check`.
 - **`no terminal to ask on`.** Run the command from a terminal.

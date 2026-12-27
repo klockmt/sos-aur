@@ -263,3 +263,14 @@ Harmless packages imitate known attacks: those of 2018, 2025 and June 2026 go
 through the whole chain with the real traur (`tests/container/attacks.sh`). They
 run in a container with the real paru. No real malware, and nothing in the tests touches the host's packages.
 `./check.sh` runs every test.
+
+Tried by hand in December 2026, with one package that has a dependency:
+
+- Settings: home behind a link, umask 077, six `PKGEXT`, `BUILDDIR` in `/tmp`,
+  `/var/tmp` and `/dev/shm`, own `PKGDEST` and the like, no `XDG_RUNTIME_DIR`, a
+  missing or dangling `resolv.conf`, `CARCH=x86_64_v3`, and paru's
+  `SudoLoop`, `BatchInstall`, `CombinedUpgrade`, `CloneDir`, `MFlags`, `Sudo`,
+  `MakepkgConf` and `PacmanConf`.
+- Arch's `linux` in a virtual machine, just booted: `tun` and `nf_tables` load by
+  themselves, offline and under lockdown too, and with IPv6 off in four ways.
+- Not tried: other locales, WSL, ARM, the derivatives themselves, a home on NFS or systemd-homed.

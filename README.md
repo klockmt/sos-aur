@@ -54,6 +54,9 @@ The names are made up.
 - `bubblewrap` (gives `bwrap`). Every build runs inside it.
 - `passt` (gives `pasta`). It gives each build its own network.
 - `nftables` (gives `nft`). It filters that network.
+- A kernel that lets users make namespaces. Arch's `linux` does. `linux-hardened`
+  has it off (`kernel.unprivileged_userns_clone=0`): every build is refused there
+  unless you turn it on, which the ArchWiki advises against.
 
 The program also runs `curl`, `git`, `gpg`, `ip`, `setpriv`, `bsdtar`,
 `bsdcat` and `pacman`.
