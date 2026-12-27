@@ -39,6 +39,19 @@ build_c_program() {
     expect_no_session
 }
 
+# Repositories in a file of their own, and the database in another place.
+build_pacman_setup() {
+    use_shim "$installed"
+    publish needs 1 repodep
+    sudo cp -a /var/lib/pacman /srv/db
+    sudo sed -n '/^\[local-test\]/,$p' /etc/pacman.conf | sudo tee /etc/repos.conf >/dev/null
+    sudo sed -i -e '/^\[local-test\]/,$d' -e 's#^\[options\]#&\nDBPath = /srv/db/#' /etc/pacman.conf
+    echo 'Include = /etc/repos.conf' | sudo tee -a /etc/pacman.conf >/dev/null
+    run_paru -S --noconfirm needs
+    expect_status 0
+    expect_version needs 1-1
+}
+
 build_split() {
     use_shim "$installed"
     publish_split tool tool-a "$(put usr/share/a/file)" tool-b "$(put usr/share/b/file)"

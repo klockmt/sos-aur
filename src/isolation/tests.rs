@@ -65,12 +65,12 @@ impl Fixture {
     }
 }
 
-/// Answers for the configuration and pacman's download user, then the two listings of own addresses.
+/// Answers for the configuration and pacman's own, then the two listings of own addresses.
 fn settings(buildenv: &str) -> FakeRunner {
     let configuration = format!("\0\0\0\0\0{buildenv}\0");
     FakeRunner::replying([
         FakeRunner::says(&configuration),
-        FakeRunner::says("alpm\n"),
+        FakeRunner::says("[options]\nDBPath = /var/lib/pacman/\n"),
         FakeRunner::says(""),
         FakeRunner::says(""),
     ])

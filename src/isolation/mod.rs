@@ -291,7 +291,7 @@ fn private_files(
         variable: &variable,
     };
     let mut private = private::prepare(&dir, &user)?;
-    private::download_user(&dir, runner).map_err(|why| refused(&why))?;
+    private::pacman(&dir, runner, &mut private).map_err(|why| refused(&why))?;
     private::makepkg_config(config, &user, &mut private);
     if settings.ccache {
         private::ccache(base, &user, &mut private)?;

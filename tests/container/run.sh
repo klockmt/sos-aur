@@ -36,7 +36,7 @@ readonly scenarios=(
     isolation_home isolation_git isolation_recipe_files isolation_linked_archive
     isolation_keystrokes isolation_interrupt isolation_other_claim
     isolation_network isolation_kill_gate isolation_kill_paru
-    build_c_program build_split build_git_version build_aur_dependency
+    build_c_program build_pacman_setup build_split build_git_version build_aur_dependency
     build_cached build_private_home build_shared_directories build_signed_source
     build_failing_recipe build_rustup_home build_version_stamp
     refuse_without_bwrap refuse_broken_bwrap refuse_signing

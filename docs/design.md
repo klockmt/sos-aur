@@ -84,9 +84,9 @@ Otherwise that code could read the user's files and get past the archive checks.
 - Recipe code does not see the home directory, the session, other processes, the
   clone's own `.git` or the user's variables, and nothing it starts outlives the
   call. It cannot change `.SRCINFO`.
-- Of the host's accounts it sees one name, the `DownloadUser` of `pacman.conf`
-  (`alpm` on Arch). Without it pacman stops, and so does every build that has
-  dependencies.
+- Of the host's accounts it sees none. pacman stops on a `DownloadUser` it cannot
+  look up and on an include that is not there, so the sandbox gets the output of
+  `pacman-conf` as its `pacman.conf`, without that line, and the database it names.
 - Of `/etc` it sees a list of names. A compiler that finds its library only there
   must be on it. The file lists of the repositories, weighed by how many AUR recipes
   use each package, showed which ones.

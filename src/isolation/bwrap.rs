@@ -53,7 +53,6 @@ const ETC: &[&str] = &[
     "nim",
     "nsswitch.conf",
     "os-release",
-    "pacman.conf",
     "pacman.d",
     "papersize",
     "paperspecs",
@@ -74,8 +73,8 @@ const ETC: &[&str] = &[
     "xml",
 ];
 
-/// Read-only system directories, and the pacman database.
-const SYSTEM: &[&str] = &["/usr", "/opt", "/var/lib/pacman", "/var/lib/texmf"];
+/// Read-only system directories.
+const SYSTEM: &[&str] = &["/usr", "/opt", "/var/lib/texmf"];
 
 const MERGED_USR: &[(&str, &str)] = &[
     ("usr/bin", "/bin"),

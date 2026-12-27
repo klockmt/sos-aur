@@ -69,7 +69,7 @@ fn blank_repository(dir: &Path) -> io::Result<PathBuf> {
     Ok(git)
 }
 
-/// Only the builder at first, so the host's accounts and hosts file stay out.
+/// Only the builder, so the host's accounts and hosts file stay out.
 fn accounts(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()> {
     let (uid, gid) = (user.uid, user.gid);
     let passwd = format!(
@@ -89,24 +89,33 @@ fn accounts(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()
     Ok(())
 }
 
-/// Adds the account pacman.conf names as `DownloadUser`, as Arch's own does.
-/// makepkg asks pacman about dependencies, and pacman stops on a name it cannot
-/// look up. Nothing inside can become that user, so it gets nobody's number.
-pub fn download_user(dir: &Path, runner: &dyn Runner) -> Result<(), String> {
-    let output = runner.run(&Call::new(PACMAN_CONF, ["DownloadUser"], PACMAN_TIMEOUT))?;
+/// pacman's configuration as pacman reads it, in one file: the host's may
+/// include any other file. makepkg asks pacman about dependencies, so the
+/// database is there too, wherever it is. The user to download as is left out:
+/// nothing downloads inside, and pacman stops on a name it cannot look up.
+pub fn pacman(dir: &Path, runner: &dyn Runner, private: &mut Private) -> Result<(), String> {
+    let none: [&str; 0] = [];
+    let output = runner.run(&Call::new(PACMAN_CONF, none, PACMAN_TIMEOUT))?;
     if output.status != 0 {
         let why = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("pacman-conf DownloadUser: {}", why.trim()));
+        return Err(format!("pacman-conf: {}", why.trim()));
     }
-    let answer = String::from_utf8_lossy(&output.stdout);
-    let name = answer.trim();
-    if name.is_empty() {
-        return Ok(());
-    }
-    let file = dir.join("passwd");
-    let known = fs::read_to_string(&file).map_err(|error| error.to_string())?;
-    let line = format!("{name}:x:65534:65534::/:/usr/bin/nologin\n");
-    fs::write(&file, known + &line).map_err(|error| error.to_string())
+    let text = String::from_utf8_lossy(&output.stdout);
+    let value = |line: &str, key: &str| {
+        let (name, value) = line.split_once(" = ")?;
+        (name == key).then(|| PathBuf::from(value))
+    };
+    let database = text.lines().find_map(|line| value(line, "DBPath"));
+    let database = database.ok_or("pacman-conf names no DBPath, expected one")?;
+    let kept = text
+        .lines()
+        .filter(|line| value(line, "DownloadUser").is_none());
+    let kept: String = kept.map(|line| format!("{line}\n")).collect();
+    let file = dir.join("pacman.conf");
+    fs::write(&file, kept).map_err(|error| error.to_string())?;
+    private.read_only.push(Bind::new(file, "/etc/pacman.conf"));
+    private.read_only.push(Bind::same(&database));
+    Ok(())
 }
 
 /// rustup's toolchains, without the rest: settings.toml also records the

@@ -56,25 +56,28 @@ fn the_accounts_hold_only_the_builder() {
     assert!(targets(&private).contains(&"/etc/hosts".into()));
 }
 
-/// pacman stops when it cannot look up the user its configuration names.
+/// pacman stops on an include that is not there, and when it cannot look up the
+/// user its configuration names.
 #[test]
-fn the_user_pacman_downloads_as_can_be_looked_up() {
-    let fixture = Fixture::new();
-    let dir = fixture.path("pkg");
-    for (says, expected) in [("", 0), ("alpm\n", 1)] {
-        fixture
-            .run(&[], |user| prepare(&dir, user))
-            .expect("prepare");
-        download_user(&dir, &FakeRunner::answering(0, says)).expect("asked");
-        let passwd = fs::read_to_string(dir.join("passwd")).expect("passwd");
-        let found = passwd.lines().filter(|line| line.starts_with("alpm:x:"));
-        assert_eq!(
-            (found.count(), passwd.lines().count()),
-            (expected, 3 + expected)
-        );
+fn pacman_gets_one_file_with_its_database_and_no_download_user() {
+    let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+    let mut private = Private::default();
+    let says = "[options]\nDBPath = /srv/db/\nDownloadUser = alpm\nColor\n[core]\nUsage = All\n";
+    let runner = FakeRunner::answering(0, says);
+    pacman(dir.path(), &runner, &mut private).expect("asked");
+    let conf = fs::read_to_string(dir.path().join("pacman.conf")).expect("conf");
+    assert_eq!(
+        conf,
+        "[options]\nDBPath = /srv/db/\nColor\n[core]\nUsage = All\n"
+    );
+    let expected = ["/etc/pacman.conf", "/srv/db/"].map(PathBuf::from);
+    assert_eq!(targets(&private), expected);
+    for runner in [
+        FakeRunner::answering(1, ""),
+        FakeRunner::answering(0, "[options]\n"),
+    ] {
+        assert!(pacman(dir.path(), &runner, &mut private).is_err());
     }
-    let failed = download_user(&dir, &FakeRunner::answering(1, ""));
-    assert!(failed.is_err_and(|why| why.contains("DownloadUser")));
 }
 
 #[test]
