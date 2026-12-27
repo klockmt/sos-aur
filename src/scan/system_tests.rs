@@ -16,7 +16,8 @@ fn program_file(system: &FakeSystem, at: &str, content: &str) {
 fn judged(system: &FakeSystem) -> System {
     let sources = system.sources();
     let snapshot = sources.take().expect("snapshot");
-    judge(&sources, &snapshot, &|_, text| {
+    let foreign = ["foreign-1-1".to_string()].into();
+    judge(&sources, &snapshot, &foreign, &|_, text| {
         let malicious = text.contains("| sh").then(|| "downloads and runs".into());
         Ok(malicious.into_iter().collect())
     })
@@ -233,7 +234,9 @@ fn without_traur_the_entries_are_not_checked() {
     system.write("etc/cron.d/x", "* * * * * root echo\n");
     let sources = system.sources();
     let snapshot = sources.take().expect("snapshot");
-    let found = judge(&sources, &snapshot, &|_, _| Err("no traur".into()));
+    let found = judge(&sources, &snapshot, &BTreeSet::new(), &|_, _| {
+        Err("no traur".into())
+    });
     assert!(
         found.unchecked.iter().any(|why| why.contains("no traur")),
         "{found:?}"
@@ -357,4 +360,22 @@ fn a_program_that_cannot_be_looked_at_is_not_taken_for_a_missing_one() {
     let said = messages(&found).join("\n");
     assert!(said.contains("a.service runs /root/.x"), "{found:?}");
     assert_eq!(found.findings.len(), 1, "{said}");
+}
+
+/// As in the second wave of June 2026: the unit stays when the package goes.
+#[test]
+fn an_unowned_unit_running_a_foreign_packages_program_is_named() {
+    let system = FakeSystem::new();
+    for package in ["foreign", "repository"] {
+        let program = format!("usr/lib/{package}/setup");
+        program_file(&system, &program, "\x7fELF");
+        system.install(&format!("{package}-1-1"), &[&program]);
+        let at = format!("etc/systemd/system/{package}.service");
+        unit(&system, &at, &format!("/{program}"), "Restart=always\n");
+    }
+    let found = judged(&system);
+    let named: Vec<&String> = found.foreign.keys().collect();
+    assert_eq!(named, ["/usr/lib/foreign/setup"], "{found:?}");
+    assert_eq!(found.unlisted, 1);
+    assert!(found.findings.is_empty() && found.named.is_empty());
 }

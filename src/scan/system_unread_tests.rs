@@ -12,7 +12,12 @@ fn what_the_snapshot_could_not_look_at_is_said() {
     let asked = "pacman's DBPath could not be asked: x";
     sources.unchecked.insert(asked.into());
     let snapshot = sources.take().expect("snapshot");
-    let found = judge(&sources, &snapshot, &|_, _| Ok(Vec::new()));
+    let found = judge(
+        &sources,
+        &snapshot,
+        &BTreeSet::new(),
+        &|_, _| Ok(Vec::new()),
+    );
     let said = found
         .unchecked
         .iter()
@@ -39,7 +44,12 @@ fn a_closed_directory_is_not_said_a_second_time_for_what_is_in_it() {
         closed.display()
     );
     snapshot.unchecked.insert(inside);
-    let found = judge(&sources, &snapshot, &|_, _| Ok(Vec::new()));
+    let found = judge(
+        &sources,
+        &snapshot,
+        &BTreeSet::new(),
+        &|_, _| Ok(Vec::new()),
+    );
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
     assert_eq!(found.root_only.len(), 1, "{found:?}");
     assert_eq!(found.unchecked, BTreeSet::new(), "{found:?}");
@@ -142,11 +152,13 @@ fn what_should_have_been_read_and_was_not_changes_the_status() {
     system.install("x-1-1", &["var/x"]);
     let sources = system.sources();
     let snapshot = sources.take().expect("snapshot");
-    let failed = judge(&sources, &snapshot, &|_, _| Err("no".into()));
+    let failed = judge(&sources, &snapshot, &BTreeSet::new(), &|_, _| {
+        Err("no".into())
+    });
     assert_eq!(status(failed), 3, "traur failed");
     let mut gone = sources.clone();
     gone.pacman.database = system.path("nowhere");
-    let unknown = judge(&gone, &snapshot, &|_, _| Ok(Vec::new()));
+    let unknown = judge(&gone, &snapshot, &BTreeSet::new(), &|_, _| Ok(Vec::new()));
     assert_eq!(status(unknown), 3, "owners unknown: {snapshot:?}");
 }
 

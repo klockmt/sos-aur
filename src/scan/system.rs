@@ -46,6 +46,9 @@ pub struct System {
     /// Programs no package owns that entries with nothing wrong run, and those
     /// entries.
     pub named: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// The same for programs of foreign packages: nothing says that the package
+    /// did not make the entry, which outlives it.
+    pub foreign: BTreeMap<String, BTreeSet<PathBuf>>,
     /// The other entries that start programs, belong to no package and need no
     /// line.
     pub unlisted: usize,
@@ -54,6 +57,9 @@ pub struct System {
 /// What traur calls malicious in a file, given by its path below the root and
 /// its text.
 pub type Reader<'a> = dyn Fn(&str, &str) -> Result<Vec<String>, String> + 'a;
+
+/// The database entry of the package each file belongs to.
+type Owners = BTreeMap<PathBuf, String>;
 
 /// One unowned entry and what it would run.
 struct Entry {
@@ -68,7 +74,13 @@ struct Entry {
     text: String,
 }
 
-pub fn judge(sources: &Sources, snapshot: &Snapshot, traur: &Reader<'_>) -> System {
+/// `foreign` has the database entries of the foreign packages.
+pub fn judge(
+    sources: &Sources,
+    snapshot: &Snapshot,
+    foreign: &BTreeSet<String>,
+    traur: &Reader<'_>,
+) -> System {
     let mut system = System::default();
     accounts(snapshot, &mut system);
     preload(sources, &mut system);
@@ -76,9 +88,13 @@ pub fn judge(sources: &Sources, snapshot: &Snapshot, traur: &Reader<'_>) -> Syst
     walked(sources, snapshot, &mut system);
     let entries = entries(sources, snapshot, &mut system);
     match owned(sources, snapshot, &entries) {
-        Ok(owned) => entries
-            .iter()
-            .for_each(|entry| one(sources, &owned, entry, traur, &mut system)),
+        Ok(owned) => {
+            for entry in &entries {
+                if !one(sources, &owned, entry, traur, &mut system) {
+                    quiet(sources, &owned, foreign, entry, &mut system);
+                }
+            }
+        }
         Err(why) => {
             system.unchecked.insert(why);
         }
@@ -257,11 +273,7 @@ fn libraries(sources: &Sources, path: &Path, system: &mut System) {
 }
 
 /// Which of the entries, and of what they run, a package owns after all.
-fn owned(
-    sources: &Sources,
-    snapshot: &Snapshot,
-    entries: &[Entry],
-) -> Result<BTreeSet<PathBuf>, String> {
+fn owned(sources: &Sources, snapshot: &Snapshot, entries: &[Entry]) -> Result<Owners, String> {
     let programs = entries.iter().flat_map(|entry| {
         let named = entry.commands.iter().flat_map(|c| c.paths.iter());
         let named = named.map(|path| on_system(sources, path));
@@ -272,20 +284,19 @@ fn owned(
         .map(|path| fs::canonicalize(&path).unwrap_or(path))
         .collect();
     let pacman: &Pacman = &sources.pacman;
-    let owners: BTreeMap<PathBuf, String> = pacman.owners(&snapshot.installed, &wanted)?;
-    Ok(owners.into_keys().collect())
+    pacman.owners(&snapshot.installed, &wanted)
 }
 
+/// Whether the entry needs no more said: a package's after all, or told.
 fn one(
     sources: &Sources,
-    owned: &BTreeSet<PathBuf>,
+    owned: &Owners,
     entry: &Entry,
     traur: &Reader<'_>,
     system: &mut System,
-) {
-    let target = fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone());
-    if owned.contains(&target) {
-        return;
+) -> bool {
+    if owned.contains_key(&behind(&entry.path)) {
+        return true;
     }
     let run = entry
         .commands
@@ -293,40 +304,53 @@ fn one(
         .find_map(|command| wrong(sources, owned, entry, command));
     let mut said: Vec<String> = run.or_else(|| entry.alone.clone()).into_iter().collect();
     said.extend(read_by(traur, sources, entry, system));
-    if said.is_empty() {
-        quiet(sources, owned, entry, target, system);
-    }
-    let said = said.into_iter();
-    let findings = said.map(|message| found(Severity::Suspicious, message));
+    let told = !said.is_empty();
+    let findings = said.into_iter();
+    let findings = findings.map(|message| found(Severity::Suspicious, message));
     system.findings.extend(findings);
+    told
 }
 
-/// An entry with nothing wrong, at `target` behind its links: named under each
-/// program of nobody's it runs, and only counted when it runs none.
+fn behind(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.into())
+}
+
+/// An entry with nothing wrong: named under each program it runs that is
+/// nobody's or a foreign package's, and only counted when it runs none.
 fn quiet(
     sources: &Sources,
-    owned: &BTreeSet<PathBuf>,
+    owned: &Owners,
+    foreign: &BTreeSet<String>,
     entry: &Entry,
-    target: PathBuf,
     system: &mut System,
 ) {
-    let programs = entry.commands.iter().flat_map(|command| {
-        let paths = command.paths.iter().enumerate();
-        paths.filter(|(index, _)| unowned(sources, owned, command, *index).is_some())
-    });
-    let programs: BTreeSet<&String> = programs.map(|(_, path)| path).collect();
-    if programs.is_empty() {
-        system.unlisted += 1;
+    let mut named = false;
+    for command in &entry.commands {
+        for (index, path) in command.paths.iter().enumerate() {
+            let programs = if unowned(sources, owned, command, index).is_some() {
+                &mut system.named
+            } else if of_foreign(sources, owned, foreign, path) {
+                &mut system.foreign
+            } else {
+                continue;
+            };
+            let entries = programs.entry(path.clone()).or_default();
+            entries.insert(behind(&entry.path));
+            named = true;
+        }
     }
-    for program in programs {
-        let entries = system.named.entry(program.clone()).or_default();
-        entries.insert(target.clone());
-    }
+    system.unlisted += usize::from(!named);
+}
+
+fn of_foreign(sources: &Sources, owned: &Owners, foreign: &BTreeSet<String>, path: &str) -> bool {
+    let real = behind(&on_system(sources, path));
+    let owner = owned.get(&real);
+    owner.is_some_and(|package| foreign.contains(package)) && executable(&real)
 }
 
 /// Whether the program or script at `index` is where this user may not look, so
 /// that only its name says whether a package owns it.
-fn hidden(sources: &Sources, owned: &BTreeSet<PathBuf>, command: &Command, index: usize) -> bool {
+fn hidden(sources: &Sources, owned: &Owners, command: &Command, index: usize) -> bool {
     let program = index == 0 || (index == 1 && command.interpreted);
     let Some(path) = command.paths.get(index).filter(|_| program) else {
         return false;
@@ -334,21 +358,16 @@ fn hidden(sources: &Sources, owned: &BTreeSet<PathBuf>, command: &Command, index
     let path = on_system(sources, path);
     let denied =
         fs::canonicalize(&path).is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
-    denied && !owned.contains(&path) && !administered(sources, &path)
+    denied && !owned.contains_key(&path) && !administered(sources, &path)
 }
 
 /// The file behind the path at `index` of `command`, when it is a program, or
 /// a script handed to one, that no package owns.
-fn unowned(
-    sources: &Sources,
-    owned: &BTreeSet<PathBuf>,
-    command: &Command,
-    index: usize,
-) -> Option<PathBuf> {
+fn unowned(sources: &Sources, owned: &Owners, command: &Command, index: usize) -> Option<PathBuf> {
     let path = command.paths.get(index)?;
     let real = fs::canonicalize(on_system(sources, path)).ok()?;
     let script = index > 0 && command.interpreted;
-    let runs = !owned.contains(&real) && (script || executable(&real));
+    let runs = !owned.contains_key(&real) && (script || executable(&real));
     runs.then_some(real)
 }
 
@@ -382,12 +401,7 @@ fn read_by(
 }
 
 /// What is wrong with one command line of `entry`, if anything.
-fn wrong(
-    sources: &Sources,
-    owned: &BTreeSet<PathBuf>,
-    entry: &Entry,
-    command: &Command,
-) -> Option<String> {
+fn wrong(sources: &Sources, owned: &Owners, entry: &Entry, command: &Command) -> Option<String> {
     let at = entry.path.display();
     command.paths.iter().enumerate().find_map(|(index, path)| {
         if TEMPORARY.iter().any(|dir| path.starts_with(dir)) {

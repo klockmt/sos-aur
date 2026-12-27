@@ -2,6 +2,7 @@
 //! worst first and what was not checked last.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use crate::sanitize::printable;
 use crate::verdict::{Finding, Severity};
@@ -169,17 +170,21 @@ fn noted(scanned: &Scanned) -> Vec<String> {
     lines
 }
 
-/// One line per program of nobody's, with everything that runs it.
+/// One line per program worth naming, with everything that runs it.
 fn named(system: &System) -> impl Iterator<Item = String> {
-    system.named.iter().map(|(program, entries)| {
-        let entries = entries.iter();
-        let by: Vec<String> = entries
-            .map(|entry| printable(&entry.display().to_string()))
-            .collect();
-        let program = printable(program);
-        let by = by.join(", ");
-        format!("  {program} belongs to no package and is run by {by}")
-    })
+    let nobodys = system.named.iter();
+    let nobodys = nobodys.map(|(program, by)| run_by(program, "belongs to no package and is", by));
+    let foreign = system.foreign.iter();
+    let by_entries = "belongs to a foreign package but is, from outside any package,";
+    nobodys.chain(foreign.map(move |(program, by)| run_by(program, by_entries, by)))
+}
+
+fn run_by(program: &str, what: &str, entries: &BTreeSet<PathBuf>) -> String {
+    let entries = entries.iter();
+    let by: Vec<String> = entries
+        .map(|entry| printable(&entry.display().to_string()))
+        .collect();
+    format!("  {} {what} run by {}", printable(program), by.join(", "))
 }
 
 fn unlisted(count: usize) -> Option<String> {

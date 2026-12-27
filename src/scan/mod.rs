@@ -64,6 +64,9 @@ impl Scan<'_> {
     pub fn run(&self) -> Result<Scanned, String> {
         let mut scanned = Scanned::default();
         let names = foreign::names(self.outside.runner.as_ref())?;
+        let entries = names.iter();
+        let foreign = entries.map(|(name, version)| format!("{name}-{version}"));
+        let foreign = foreign.collect();
         let installed = self.described(names, &mut scanned);
         self.packages(&installed, &mut scanned)?;
         self.go_on()?;
@@ -72,7 +75,7 @@ impl Scan<'_> {
             Ok(snapshot) => {
                 let traur = Traur::new(self.outside.runner.clone());
                 let read = |path: &str, text: &str| malicious(&traur, path, text);
-                scanned.system = system::judge(self.sources, &snapshot, &read);
+                scanned.system = system::judge(self.sources, &snapshot, &foreign, &read);
             }
             Err(why) => drop(scanned.unchecked.insert(format!("system entries: {why}"))),
         }

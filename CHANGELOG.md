@@ -18,7 +18,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   files changed since the install (a changed Python cache is only mentioned),
   the recipe the AUR has now) and the system entries no package owns. Programs
   no package owns that such entries run are named, even when nothing is wrong
-  with them. Each package is dangerous, suspicious, not checked or clean. It
+  with them, and so are those of foreign packages. Each package is dangerous, suspicious, not checked or clean. It
   changes nothing, needs no root and never runs recipe code. Exit status: 0
   nothing to look at, 1 something to look at, 3 nothing found but not all could
   be checked, 2 error. What only root can look at is said and does not count.
