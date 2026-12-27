@@ -110,6 +110,10 @@ nameserver is asked for DNS only.
 processes or signing keys. Everything a build starts ends with that call, and
 killing paru stops the build.
 
+Some compilers find their own library through a file in `/etc`, so the build sees
+the settings of R, D, Nim, OCaml, Mono, Pascal, PHP and Lua's `luarocks` too. The
+rest of `/etc` it does not see, except what is listed in `src/isolation/bwrap.rs`.
+
 **What stops working:**
 
 - Builds that read files from your home directory, or use `git+ssh` sources.

@@ -60,8 +60,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   package in one run. It does not see your files, session, variables or
   processes, and everything it starts ends with the call. Your rustup toolchains
   are visible read-only, and so are the XML and SGML catalogs that DocBook builds
-  look up; a build cannot install a toolchain. If the sandbox cannot be set up,
-  the package is rejected, and no setting turns that off.
+  look up, and the settings in `/etc` of compilers that need them; a build cannot
+  install a toolchain. If the sandbox cannot be set up, the package is rejected,
+  and no setting turns that off.
 - The build's network is its own, through `pasta` (package `passt`), with
   `nftables` (package `nftables`) filtering it. The internet and the local network
   are reachable. This machine's loopback services, addresses and abstract sockets

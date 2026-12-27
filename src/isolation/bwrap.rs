@@ -14,15 +14,22 @@ pub const CCACHE: &str = "/build/ccache";
 /// A file the sandbox writes once it is up.
 pub const STARTED: &str = "/build/started";
 
-/// What a build reads under /etc. The rest, private or not, stays out.
+/// What a build reads under /etc. The rest, private or not, stays out. Several
+/// compilers find their own library only through a file here.
 const ETC: &[&str] = &[
+    "GNUstep",
     "ImageMagick-7",
+    "R",
     "alternatives",
     "bash.bashrc",
     "ca-certificates",
     "clang",
     "debuginfod",
+    "dmd.conf",
+    "findlib.conf",
+    "findlib.conf.d",
     "fonts",
+    "fpc.cfg",
     "gai.conf",
     "gitconfig",
     "gnutls",
@@ -31,14 +38,19 @@ const ETC: &[&str] = &[
     "ld.so.cache",
     "ld.so.conf",
     "ld.so.conf.d",
+    "ldc2.conf",
     "locale.conf",
     "localtime",
     "login.defs",
+    "lsb-release",
+    "luarocks",
     "mailcap",
     "makepkg.conf",
     "makepkg.conf.d",
     "makepkg.d",
     "mime.types",
+    "mono",
+    "nim",
     "nsswitch.conf",
     "os-release",
     "pacman.conf",
@@ -46,6 +58,8 @@ const ETC: &[&str] = &[
     "papersize",
     "paperspecs",
     "perl",
+    "php/conf.d",
+    "php/php.ini",
     "pkcs11",
     "profile",
     "profile.d",

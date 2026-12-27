@@ -36,6 +36,16 @@ fn starts_empty_and_isolates_everything() {
     }
 }
 
+/// Without them these compilers do not find their own library.
+#[test]
+fn shows_where_compilers_find_their_library() {
+    let line = words(&plan());
+    for name in ["R", "dmd.conf", "findlib.conf", "ldc2.conf", "nim"] {
+        let wanted = format!("--ro-bind-try /etc/{name} /etc/{name}");
+        assert!(line.contains(&wanted), "{wanted}: {line}");
+    }
+}
+
 /// xsltproc and the like find DocBook and its stylesheets there.
 #[test]
 fn shows_the_xml_and_sgml_catalogs() {

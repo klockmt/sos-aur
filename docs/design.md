@@ -87,6 +87,9 @@ Otherwise that code could read the user's files and get past the archive checks.
 - Of the host's accounts it sees one name, the `DownloadUser` of `pacman.conf`
   (`alpm` on Arch). Without it pacman stops, and so does every build that has
   dependencies.
+- Of `/etc` it sees a list of names. A compiler that finds its library only there
+  must be on it. The file lists of the repositories, weighed by how many AUR recipes
+  use each package, showed which ones.
 - Its network is its own, through `pasta`, with an `nftables` filter inside it for
   the addresses `pasta` alone would leave open. The internet and the local network
   are reachable; the services and sockets of this machine are not, except its
