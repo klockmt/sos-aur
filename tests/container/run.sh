@@ -49,7 +49,7 @@ readonly scenarios=(
     scan_quiet scan_listed_package scan_install_script scan_hook
     scan_altered_binary scan_ordinary_differences scan_setuid_added
     scan_gone_from_aur scan_recipe_turned scan_unowned scan_offline
-    scan_interrupted
+    scan_interrupted paru_devel_git paru_split paru_local
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for
@@ -60,6 +60,7 @@ readonly lan_scenarios=(
     real_archive_remembered_content real_archive_install_script
     origin_matching_hash origin_differing_hash origin_no_published_hash
     origin_unlisted_host origin_api_down origin_moved origin_srcinfo_mismatch
+    paru_devel_git
 )
 
 run() {

@@ -14,6 +14,7 @@ aur.py remove-file NAME PATH   (the commit before still has it)
 aur.py edit NAME OLD NEW       (in the PKGBUILD)
 aur.py bump NAME VERSION       (pkgver, and pkgrel becomes 2)
 aur.py upstream NAME           (a source repository: tag v1.0, two commits after)
+aur.py advance NAME            (one more commit in it)
 aur.py srcinfo NAME LINE       (one more field of the package base)
 aur.py prebuilt NAME VERSION URL [URL-SHOWN]   (a readable recipe that downloads
                                                one file; .SRCINFO may show
@@ -292,6 +293,12 @@ def upstream(name):
     git(work, "push", "-q", "--tags", str(bare), "master")
     git(bare, "update-server-info")
 
+def advance(name):
+    with open(ROOT / "work" / name / "file", "a") as tracked:
+        tracked.write("more\n")
+    push_path(name, "file")
+
+
 def add_srcinfo(name, line):
     path = ROOT / "work" / name / ".SRCINFO"
     path.write_text(path.read_text().replace("\n\npkgname", f"\n\t{line}\n\npkgname"))
@@ -402,6 +409,8 @@ if __name__ == "__main__":
         remove_file(*args)
     elif command == "upstream":
         upstream(*args)
+    elif command == "advance":
+        advance(*args)
     elif command == "srcinfo":
         add_srcinfo(*args)
     elif command == "add-link":
