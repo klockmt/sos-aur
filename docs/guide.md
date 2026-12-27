@@ -156,8 +156,8 @@ sos-aur: after the install, these changed during the run (this does not say what
 
 ## 6. sos-aur scan
 
-`sos-aur scan` checks the AUR packages installed without sos-aur, and the system
-entries no package owns. It needs no root, changes nothing and runs only when you
+`sos-aur scan` checks every installed package that no configured repository has,
+however it was installed, and the system entries no package owns. It needs no root, changes nothing and runs only when you
 call it. It needs network, for the AUR and for the list of compromised packages.
 Its output, in order:
 
@@ -171,9 +171,8 @@ Its output, in order:
 5. `system entries that no package owns:`, then `for your information, nothing to
    do:` for things that need no action.
 6. `not checked:`, with the reason for each part that could not be checked, for
-   example `only root can list /etc/sudoers.d, /root`,
-   `gone: not in the AUR, so there is no recipe to check`, or
-   `no signature: built here or installed from a file`.
+   example `only root can list /etc/sudoers.d, /root` or
+   `gone: not in the AUR, so there is no recipe to check`.
 
 - A name on the June 2026 list is dangerous only when pacman's records show the
   package was built or installed between 9 and 15 June 2026. Names were later given
@@ -219,6 +218,8 @@ A selection. The full list is in [design.md](design.md#known-limits).
   compromised upstream release.
 - Downloads made in `prepare()`, `build()` or `package()` are not judged by origin.
 - A recipe that builds from source may run a script from a second repository.
+- An install script that runs a compiled program of its own package is not stopped.
+  The report after the install shows what that program left behind.
 - The build can still use the internet and the local network, read the installed
   package list and the toolchains, use CPU, memory and disk, and print misleading
   text. System calls are not filtered.

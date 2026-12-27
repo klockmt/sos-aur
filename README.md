@@ -21,13 +21,11 @@ Not released yet. There is no download and no AUR package.
 
 ## Example
 
-A question. The recipe could not be checked, so the package is suspicious.
-You are at a terminal:
+A question, for an update whose maintainer is not the one you accepted:
 
 ```
 sos-aur: frobnet is suspicious:
-  [check-failed] the traur check failed
-      traur is not installed (not in PATH)
+  [maintainer-changed] maintainer changed from alice to newcomer
 sos-aur: proceed with frobnet? [y/N]
 ```
 
@@ -35,13 +33,12 @@ A block. The package is dangerous, so it is not asked about. It is skipped:
 
 ```
 sos-aur: frobnet is dangerous:
-  [F-FLAG] traur: fake malicious
+  [IS-P-PKG-MANAGER-AT-INSTALL] traur: 'npm install' at install time: fetches unpinned third-party code as root (Atomic Arch shape)
 sos-aur: frobnet: after reviewing it, `sos-aur allow frobnet` lets exactly these findings through for this recipe
 sos-aur: skipping frobnet
 ```
 
-The package name and the finding text are examples. The layout is the
-program's.
+The names are made up.
 
 ## Requirements
 
@@ -50,7 +47,8 @@ program's.
   sos-aur reads its JSON output (`traur scan --dir`, schema 2); another
   schema makes every recipe check fail.
   A malicious fork of traur has been circulating. Install the `traur` package
-  from the AUR, and check its maintainer and source before you build it.
+  from the AUR, and check its maintainer and source before you build it. Do
+  this before `sos-aur enable`: nothing checks it for you.
 - `bubblewrap` (gives `bwrap`). Every build runs inside it.
 - `passt` (gives `pasta`). It gives each build its own network.
 - `nftables` (gives `nft`). It filters that network.
@@ -114,12 +112,6 @@ asked again.
 
 Packages that are skipped are listed at the end of the run, with the reason.
 Packages that depend on a skipped one may be left out too.
-
-## Guide and design
-
-- [docs/guide.md](docs/guide.md) for use.
-- [docs/design.md](docs/design.md) for the decisions, the checks and the known
-  limits.
 
 ## License
 
