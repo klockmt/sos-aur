@@ -121,6 +121,14 @@ fn a_temporary_directory_is_told_even_with_nothing_there() {
 }
 
 #[test]
+fn an_entry_named_like_a_leftover_of_pacman_is_read_all_the_same() {
+    let system = FakeSystem::new();
+    system.write("etc/cron.d/x.pacsave", "* * * * * root /tmp/x\n");
+    let found = judged(&system);
+    assert_eq!(found.findings.len(), 1, "{found:?}");
+}
+
+#[test]
 fn a_script_handed_to_an_interpreter_counts_without_the_executable_bit() {
     let system = FakeSystem::new();
     program_file(&system, "usr/bin/python", "x");

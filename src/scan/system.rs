@@ -135,16 +135,11 @@ fn entries(sources: &Sources, snapshot: &Snapshot, system: &mut System) -> Vec<E
     let unowned = snapshot.items.iter().filter(|(path, item)| {
         // A fifo or socket where commands are read is told as not read.
         let file = matches!(item.kind, Kind::File(_) | Kind::Link { .. } | Kind::Special);
-        file && !snapshot.owners.contains_key(*path) && !left_by_pacman(path)
+        file && !snapshot.owners.contains_key(*path)
     });
     unowned
         .filter_map(|(path, item)| entry(sources, snapshot, path, item, system))
         .collect()
-}
-
-fn left_by_pacman(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|end| end == "pacnew" || end == "pacsave")
 }
 
 fn entry(
