@@ -84,3 +84,10 @@ fn the_home_written_as_a_variable_and_an_udev_import_are_followed() {
     let udev = "IMPORT{program}=\"/tmp/i\", IMPORT{builtin}=\"/tmp/no\"\n";
     assert_eq!(paths("/etc/udev/rules.d/1.rules", udev), [["/tmp/i"]]);
 }
+
+#[test]
+fn a_continuation_that_starts_like_a_comment_is_part_of_its_line() {
+    // To a shell this is `true a#; /tmp/x`, and `a#` starts no comment.
+    let shell = "true a\\\n#; /tmp/x\n";
+    assert_eq!(paths("/etc/profile", shell), [["/tmp/x"]]);
+}

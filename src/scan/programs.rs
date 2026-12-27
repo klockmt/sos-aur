@@ -24,8 +24,7 @@ pub struct Command {
 /// The command lines of the file at `path`. `home` stands for `%h`.
 pub fn commands(path: &Path, text: &str, home: Option<&Path>) -> Vec<Command> {
     let kind = Kind::of(path);
-    let glue = if kind == Kind::Keyed { " " } else { "" };
-    let lines = joined(text, glue);
+    let lines = joined(text, kind == Kind::Keyed);
     let values = lines.iter().flat_map(|line| kind.values(line));
     let values = values.map(|value| specified(path, value));
     let commands = values.map(|value| command(&value, home));
@@ -50,7 +49,7 @@ const STAYS: [&str; 2] = ["no", "on-watchdog"];
 pub fn restart(text: &str) -> Option<&'static str> {
     let mut service = false;
     let mut last = "no";
-    for line in joined(text, " ") {
+    for line in joined(text, true) {
         if line.starts_with('[') {
             service = line == "[Service]";
         }
@@ -66,13 +65,18 @@ pub fn restart(text: &str) -> Option<&'static str> {
     RESTARTS.contains(&last).then_some(last)
 }
 
-/// The lines, each with what continues it, and no comments: systemd lets those
-/// sit inside a continued line.
-fn joined(text: &str, glue: &str) -> Vec<String> {
+/// The lines, each with what continues it, and no comments. systemd lets a
+/// comment sit inside a continued line; to a shell it is part of that line, and
+/// may not be a comment there.
+fn joined(text: &str, systemd: bool) -> Vec<String> {
+    let glue = if systemd { " " } else { "" };
     let mut lines = Vec::new();
     let mut pending = String::new();
-    let comment = |line: &&str| line.trim_start().starts_with(['#', ';']);
-    for line in text.lines().filter(|line| !comment(line)) {
+    for line in text.lines() {
+        let inside = !systemd && !pending.is_empty();
+        if !inside && line.trim_start().starts_with(['#', ';']) {
+            continue;
+        }
         let slashes = line.len() - line.trim_end_matches('\\').len();
         if slashes % 2 == 1 {
             pending.push_str(&line[..line.len() - 1]);
