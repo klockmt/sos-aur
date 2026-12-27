@@ -50,6 +50,7 @@ readonly scenarios=(
     scan_altered_binary scan_ordinary_differences scan_setuid_added
     scan_gone_from_aur scan_recipe_turned scan_unowned scan_offline
     scan_interrupted paru_devel_git paru_split paru_local
+    paru_enabled paru_interrupted
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for

@@ -141,3 +141,82 @@ paru_local() {
     upgrade_from_a_file
     expect_no_session
 }
+
+# paru started by another program, which finds it through PATH.
+called_by_a_program() {
+    rm -rf "$HOME/.cache/paru"
+    status=0
+    FAKE_TRAUR=bad:malicious python -c 'import subprocess, sys
+sys.exit(subprocess.run(["paru", *sys.argv[1:]]).returncode)' \
+        "${paru_flags[@]}" -S --noconfirm good bad >"$markers/output" 2>&1 || status=$?
+    sed 's/^/  | /' "$markers/output"
+}
+
+expect_only_good() {
+    expect_status 1
+    expect_version good 1-1
+    expect_absent bad
+    expect_output '  bad: dangerous'
+    sudo pacman -R --noconfirm good >/dev/null
+}
+
+# enable, the plain name, an upgrade of paru itself, then disable.
+paru_enabled() {
+    use_shim "$installed"
+    called_by_a_program
+    expect_only_good
+    sudo pacman -U --noconfirm /tmp/paru-pkg/paru-[0-9]*.pkg.tar.* >/dev/null
+    hash -r
+    called_by_a_program
+    expect_only_good
+    "$installed" disable >/dev/null 2>&1
+    hash -r
+    [[ $(command -v paru) == /usr/*bin/paru ]] || fail "paru is $(command -v paru)"
+    FAKE_TRAUR=bad:malicious run_paru -S --noconfirm bad
+    expect_status 0
+    expect_version bad 1-1
+    expect_no_output sos-aur
+}
+
+# Nothing of the run may be left: no process, no session, no remembered answer,
+# and the package $1 is not installed.
+expect_all_stopped() {
+    local left
+    for _ in $(seq 100); do
+        left=$(pgrep -u builder -x 'paru|sos-aur|sos-aur-gate|bwrap|makepkg' | tr '\n' ' ')
+        [[ -z $left ]] && break
+        sleep 0.2
+    done
+    [[ -z $left ]] || fail "left running: $left"
+    ! pasta_runs || fail "pasta is left"
+    ! grep -qs '"answered":{' "$HOME/.local/state/sos-aur/packages/$1.json" ||
+        fail "an answer was kept for $1"
+    expect_absent "$1"
+    expect_no_session
+}
+
+# good is installed for bad to be built, so both interruptions come between two
+# packages.
+paru_interrupted() {
+    use_shim "$tested"
+    publish bad 1 good
+    export SOSAUR_TEST_RECIPE=bad:suspicious
+    echo "--- Ctrl-C at the second package's question"
+    on_terminal $'proceed with bad? [y/N]=\x03' -- -S bad
+    expect_status 130
+    expect_version good 1-1
+    expect_all_stopped bad
+    echo "--- the terminal is closed at the question"
+    sudo pacman -R --noconfirm good >/dev/null
+    on_terminal 'proceed with bad? [y/N]=<hang-up>' -- -S bad
+    [[ $status != 0 ]] || fail "a closed terminal ended well"
+    expect_all_stopped bad
+    echo "--- the terminal is closed during the build"
+    publish slow 1
+    # Spelled so that only the running build prints what drive.py waits for.
+    adds slow 'build() { echo sos-"hang"-here; sleep 600; }'
+    on_terminal 'sos-hang-here=<hang-up>' -- -S slow
+    [[ $status != 0 ]] || fail "a closed terminal ended well"
+    ! pgrep -f 'sleep 600' >/dev/null || fail "the build survived"
+    expect_all_stopped slow
+}

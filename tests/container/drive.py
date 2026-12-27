@@ -1,7 +1,8 @@
 """Run a command on a pseudo-terminal and answer its prompts.
 
 drive.py TRANSCRIPT PROMPT=ANSWER... -- COMMAND...
-Exits with the command's status, or 124 after a timeout.
+Exits with the command's status, or 124 after a timeout. The answer <hang-up>
+closes the terminal instead, as when its window is closed.
 """
 
 import os
@@ -12,6 +13,7 @@ import sys
 import time
 
 TIMEOUT = 120
+HANG_UP = b"<hang-up>"
 
 
 def pump(fd, transcript, answers):
@@ -31,6 +33,9 @@ def pump(fd, transcript, answers):
         seen += chunk
         for prompt, answer in answers:
             if prompt in seen:
+                if answer == HANG_UP:
+                    os.close(fd)
+                    return True
                 os.write(fd, answer + b"\n")
                 seen = b""
     return False
