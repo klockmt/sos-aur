@@ -113,6 +113,44 @@ asked again.
 Packages that are skipped are listed at the end of the run, with the reason.
 Packages that depend on a skipped one may be left out too.
 
+## Performance
+
+sos-aur uses no CPU or memory while you are not using it. It has no service,
+timer or background process: it starts with a `paru` or `sos-aur` command and
+ends with it. It does not change how programs are compiled, so what you install
+runs as fast as before.
+
+| When | Cost |
+|---|---|
+| Normal use of the computer | None. One file of about 3 MB on disk. |
+| Installing or upgrading an AUR package | About 0.5 s more for a small package and 5 s for a large one, measured on one machine. |
+| Building Rust, Go or npm packages | Longer: their downloads are not kept between runs. |
+| `sos-aur scan` | About 20 s for 8 packages. Only when you call it. |
+
+traur is a separate package. Its pacman hook runs for a moment when pacman
+installs or upgrades something. It also ships a daily scan, `traur-scan.timer`,
+which the package does not enable.
+
+## Tests
+
+`./check.sh` runs every check. It needs `podman` and `shellcheck`, and is only
+for working on sos-aur: using the program needs no container and no image.
+
+The imitated attacks run in containers, so they never touch your packages. The
+image they start from is an Arch system with paru, traur and sos-aur in it.
+
+- An image is files on disk. It uses no CPU or memory while no test runs, and
+  does not slow the computer down. Each container is deleted when its test ends.
+- The image takes about 1.3 GB. The layers kept to rebuild it quickly take some
+  GB more.
+- While the tests run they do use CPU and memory: about 9 minutes, or 15 when the
+  image is built from nothing.
+- `podman rmi sos-aur-test` removes the image, and `podman image prune` the
+  unnamed layers, **of every project**. The installed sos-aur keeps working. The
+  next run of the tests builds the image again.
+- If podman says `no such device` when it mounts an overlay, the running kernel's
+  modules may be gone after a kernel upgrade. Reboot and run the tests again.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

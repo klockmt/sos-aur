@@ -242,6 +242,9 @@ it back on. `DRY_RUN=1 sos-aur disable` only shows what would be removed.
 
 ## 10. Problems
 
+- **The computer is slow.** sos-aur runs only during a `paru` or `sos-aur` command;
+  `pgrep -ax 'paru|sos-aur'` prints nothing otherwise. The README has what each
+  command costs.
 - **A build fails only through sos-aur.** Look for `cannot isolate:`, which names a
   missing program, and for `the sandbox did not start (...)`, which names the kernel
   settings it needs. Builds that need your files, a proxy on this machine, `git+ssh`,
