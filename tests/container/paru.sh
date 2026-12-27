@@ -54,7 +54,7 @@ upgrade_aur_only() {
     echo "--- -Sua"
     publish good 3
     publish second 3 good
-    SOSAUR_TEST_RECIPE=second:dangerous run_paru -Sua --noconfirm
+    SOSAUR_TEST_RECIPE=second:dangerous run_paru -Sua --noconfirm --cleanafter --removemake
     expect_status 1
     expect_version good 3-1
     expect_version second 2-2
