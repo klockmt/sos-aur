@@ -61,7 +61,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   code sees the system directories read-only, its clone with a blank repository
   in place of `.git`, and a private HOME that the calls of one package share for one run; not your files,
   session, variables or processes. Everything it starts dies with the call.
-  Your rustup toolchains are there read-only; a build cannot install one. If
+  Your rustup toolchains are there read-only, and so are the XML and SGML
+  catalogs DocBook builds look up; a build cannot install a toolchain. If
   the sandbox cannot be set up, the package is rejected, and nothing turns it off.
   Build output goes through a pseudo-terminal or pipe of its own, so what you
   type during a build does not reach it.

@@ -52,10 +52,12 @@ const ETC: &[&str] = &[
     "protocols",
     "rpc",
     "services",
+    "sgml",
     "shells",
     "ssl",
     "texmf",
     "xdg",
+    "xml",
 ];
 
 /// Read-only system directories, and the pacman database.

@@ -22,6 +22,11 @@ publish_c_program() {
 build_c_program() {
     use_shim "$installed"
     publish_c_program
+    # Stand-ins for what the docbook packages register; a build of manual
+    # pages reads them.
+    sudo mkdir -p /etc/xml /etc/sgml
+    echo catalog | sudo tee /etc/xml/catalog /etc/sgml/catalog >/dev/null
+    adds cee 'prepare() { test -r /etc/xml/catalog && test -r /etc/sgml/catalog; }'
     run_paru -S --noconfirm cee
     expect_status 0
     # With no network at all, and nothing from pasta in the output.

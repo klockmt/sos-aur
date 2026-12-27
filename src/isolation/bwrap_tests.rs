@@ -36,6 +36,15 @@ fn starts_empty_and_isolates_everything() {
     }
 }
 
+/// xsltproc and the like find DocBook and its stylesheets there.
+#[test]
+fn shows_the_xml_and_sgml_catalogs() {
+    let line = words(&plan());
+    for wanted in ["/etc/xml /etc/xml", "/etc/sgml /etc/sgml"] {
+        assert!(line.contains(&format!("--ro-bind-try {wanted}")), "{line}");
+    }
+}
+
 #[test]
 fn binds_neither_the_root_nor_a_home() {
     let line = words(&plan());
