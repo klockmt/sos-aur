@@ -31,13 +31,13 @@ pub(super) fn closed(sources: &Sources, snapshot: &Snapshot, system: &mut System
         .collect();
     if !others.is_empty() {
         let why = format!("only root can list {}", others.join(", "));
-        system.unchecked.insert(why);
+        system.root_only.insert(why);
     }
 }
 
 /// What the reading of the places missed (cut places, what pacman could not
 /// say), less what the line of the closed directories already covers.
-pub(super) fn walked(snapshot: &Snapshot, system: &mut System) {
+pub(super) fn walked(sources: &Sources, snapshot: &Snapshot, system: &mut System) {
     let items = snapshot.items.iter();
     let closed: Vec<String> = items
         .filter(|(_, item)| matches!(item.kind, Kind::Closed(_)))
@@ -45,7 +45,22 @@ pub(super) fn walked(snapshot: &Snapshot, system: &mut System) {
         .collect();
     let said = |note: &&String| closed.iter().any(|dir| note.starts_with(dir));
     let notes = snapshot.unchecked.iter().filter(|note| !said(note));
-    system.unchecked.extend(notes.cloned());
+    for note in notes {
+        let kind = match denied_elsewhere(sources, note) {
+            true => &mut system.root_only,
+            false => &mut system.unchecked,
+        };
+        kind.insert(note.clone());
+    }
+}
+
+/// Whether the walk was refused a look outside the user's own directories.
+fn denied_elsewhere(sources: &Sources, note: &str) -> bool {
+    let own = own_dirs(sources).any(|dir| {
+        let dir = printable(&dir.display().to_string());
+        note.starts_with(&format!("{dir}/"))
+    });
+    !own && note.ends_with(": cannot look at it: permission denied")
 }
 
 fn read(path: &Path) -> io::Result<String> {
@@ -63,15 +78,19 @@ fn read(path: &Path) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub(super) fn user_owned(sources: &Sources, path: &Path) -> bool {
+fn own_dirs(sources: &Sources) -> impl Iterator<Item = &PathBuf> {
     let layout = &sources.layout;
     let own = [&layout.home, &layout.config, &layout.data, &layout.state];
-    own.into_iter().flatten().any(|dir| path.starts_with(dir))
+    own.into_iter().flatten()
+}
+
+pub(super) fn user_owned(sources: &Sources, path: &Path) -> bool {
+    own_dirs(sources).any(|dir| path.starts_with(dir))
 }
 
 /// What a file that says what to run says. It is read whatever it starts with:
 /// systemd and shells skip a bad first line and go on.
-pub(super) fn text(path: &Path, system: &mut System) -> Option<String> {
+pub(super) fn text(sources: &Sources, path: &Path, system: &mut System) -> Option<String> {
     // A link to a directory: what is in it is judged file by file.
     if path.is_dir() {
         return None;
@@ -79,21 +98,26 @@ pub(super) fn text(path: &Path, system: &mut System) -> Option<String> {
     match read(path) {
         Ok(text) => Some(text),
         Err(error) => {
-            unread(path, &error, system);
+            unread(sources, path, &error, system);
             None
         }
     }
 }
 
 /// Only what is not there may be left unsaid.
-fn unread(path: &Path, error: &io::Error, system: &mut System) {
-    let why = match error.kind() {
-        io::ErrorKind::NotFound => return,
-        io::ErrorKind::PermissionDenied => "only root can read it".into(),
-        _ => format!("not read: {error}"),
-    };
-    let why = format!("{}: {why}", path.display());
-    system.unchecked.insert(why);
+fn unread(sources: &Sources, path: &Path, error: &io::Error, system: &mut System) {
+    let at = path.display();
+    let denied = error.kind() == io::ErrorKind::PermissionDenied;
+    if error.kind() == io::ErrorKind::NotFound {
+        return;
+    }
+    if denied && !user_owned(sources, path) {
+        system
+            .root_only
+            .insert(format!("{at}: only root can read it"));
+        return;
+    }
+    system.unchecked.insert(format!("{at}: not read: {error}"));
 }
 
 pub(super) fn executable(path: &Path) -> bool {

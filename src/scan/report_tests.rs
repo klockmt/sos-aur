@@ -92,9 +92,12 @@ fn not_checked_alone_is_exit_three_and_equal_reasons_share_a_line() {
     let mut root_only = scanned(vec![package("a")]);
     root_only
         .system
-        .unchecked
+        .root_only
         .insert("only root can list /root".into());
     assert_eq!(exit(&root_only), 0);
+    assert!(render(&root_only).contains(&"  only root can list /root".to_string()));
+    root_only.system.unchecked.insert("a cut place".into());
+    assert_eq!(exit(&root_only), 3);
 }
 
 #[test]

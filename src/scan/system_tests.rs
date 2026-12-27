@@ -266,7 +266,8 @@ fn a_closed_directory_is_not_said_a_second_time_for_what_is_in_it() {
     snapshot.unchecked.insert(inside);
     let found = judge(&sources, &snapshot, &|_, _| Ok(Vec::new()));
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
-    assert_eq!(found.unchecked.len(), 1, "{found:?}");
+    assert_eq!(found.root_only.len(), 1, "{found:?}");
+    assert_eq!(found.unchecked, BTreeSet::new(), "{found:?}");
 }
 
 fn said(found: &System) -> String {
@@ -285,10 +286,12 @@ fn a_file_that_says_what_to_run_and_cannot_be_read_is_said() {
     fs::set_permissions(sealed, fs::Permissions::from_mode(0o000)).expect("mode");
     system.link("etc/profile.d/loop.sh", "loop.sh");
     let found = judged(&system);
-    let said = said(&found);
-    for file in ["big.service", ".bashrc", "sealed.sh", "loop.sh"] {
-        assert!(said.contains(file), "{file}: {said}");
+    let missed = said(&found);
+    for file in ["big.service", ".bashrc", "loop.sh"] {
+        assert!(missed.contains(file), "{file}: {missed}");
     }
+    let sealed = format!("{:?}", found.root_only);
+    assert!(sealed.contains("sealed.sh"), "{sealed}");
 }
 
 #[test]
@@ -352,4 +355,55 @@ fn an_unowned_compiled_program_where_the_system_runs_what_it_finds_is_told() {
         assert!(said.contains(place), "{place}: {said}");
     }
     assert_eq!(found.findings.len(), places.len(), "{said}");
+}
+
+fn status(found: System) -> u8 {
+    let scanned = crate::scan::report::Scanned {
+        system: found,
+        ..Default::default()
+    };
+    crate::scan::report::exit(&scanned)
+}
+
+#[test]
+fn what_only_root_can_see_does_not_change_the_status() {
+    let system = FakeSystem::new();
+    system.dir("etc/sudoers.d");
+    system.write("etc/profile.d/sealed.sh", "x\n");
+    let modes = [("etc/sudoers.d", 0o755), ("etc/profile.d/sealed.sh", 0o644)];
+    for (path, _) in modes {
+        let path = system.path(path);
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("mode");
+    }
+    let found = judged(&system);
+    for (path, mode) in modes {
+        let path = system.path(path);
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("mode");
+    }
+    assert_eq!(status(found), 0);
+}
+
+#[test]
+fn what_should_have_been_read_and_was_not_changes_the_status() {
+    let system = FakeSystem::new();
+    let padded = "#".repeat((1 << 20) + 1);
+    system.write("etc/systemd/system/big.service", &padded);
+    assert_eq!(status(judged(&system)), 3, "a file too large");
+    let system = FakeSystem::new();
+    system.write("home/u/.bashrc", "x\n");
+    let sealed = system.path("home/u/.bashrc");
+    fs::set_permissions(sealed, fs::Permissions::from_mode(0o000)).expect("mode");
+    assert_eq!(status(judged(&system)), 3, "a sealed file of the user's");
+    let system = FakeSystem::new();
+    system.write("var/x", "x");
+    unit(&system, "etc/systemd/system/a.service", "/var/x", "");
+    system.install("x-1-1", &["var/x"]);
+    let sources = system.sources();
+    let snapshot = sources.take().expect("snapshot");
+    let failed = judge(&sources, &snapshot, &|_, _| Err("no".into()));
+    assert_eq!(status(failed), 3, "traur failed");
+    let mut gone = sources.clone();
+    gone.pacman.database = system.path("nowhere");
+    let unknown = judge(&gone, &snapshot, &|_, _| Ok(Vec::new()));
+    assert_eq!(status(unknown), 3, "owners unknown: {snapshot:?}");
 }

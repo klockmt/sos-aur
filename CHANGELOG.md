@@ -16,7 +16,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   entries no package owns. Each package is dangerous, suspicious, not checked
   or clean. It changes nothing, needs no root and never runs recipe code. Exit
   status: 0 nothing to look at, 1 something to look at, 3 nothing found but not
-  all could be checked, 2 error.
+  all could be checked, 2 error. What only root can look at is said and does
+  not count.
 - A report after the install. When AUR packages were installed or upgraded,
   what changed on the system during the run is listed: enabled services, cron,
   autostart, pacman hooks, `ld.so.preload`, users and group members, sudo and

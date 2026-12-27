@@ -56,7 +56,8 @@ pub fn exit(scanned: &Scanned) -> u8 {
     if worst >= Some(Standing::Suspicious) || !scanned.system.findings.is_empty() {
         return 1;
     }
-    match worst == Some(Standing::NotChecked) || !scanned.unchecked.is_empty() {
+    let missed = !scanned.unchecked.is_empty() || !scanned.system.unchecked.is_empty();
+    match worst == Some(Standing::NotChecked) || missed {
         true => 3,
         false => 0,
     }
@@ -185,7 +186,9 @@ fn unchecked(scanned: &Scanned) -> Vec<String> {
             names.push(printable(&package.name));
         }
     }
-    let general = scanned.unchecked.iter().chain(&scanned.system.unchecked);
+    let system = &scanned.system;
+    let general = scanned.unchecked.iter().chain(&system.unchecked);
+    let general = general.chain(&system.root_only);
     let general = general.map(|reason| format!("  {}", printable(reason)));
     let mut lines: Vec<String> = general.collect();
     let shared = reasons.into_iter();

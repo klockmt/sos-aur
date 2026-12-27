@@ -38,7 +38,10 @@ const RUN_ALL: [&str; 9] = [
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct System {
     pub findings: Vec<Finding>,
+    /// What should have been read or asked and was not.
     pub unchecked: BTreeSet<String>,
+    /// Only root can look there, which is normal: said, and no more.
+    pub root_only: BTreeSet<String>,
     /// Entries that start programs, belong to no package and need no line.
     pub unlisted: usize,
 }
@@ -64,7 +67,7 @@ pub fn judge(sources: &Sources, snapshot: &Snapshot, traur: &Reader<'_>) -> Syst
     accounts(snapshot, &mut system);
     preload(sources, &mut system);
     closed(sources, snapshot, &mut system);
-    walked(snapshot, &mut system);
+    walked(sources, snapshot, &mut system);
     let entries = entries(sources, snapshot, &mut system);
     match owned(sources, snapshot, &entries) {
         Ok(owned) => entries
@@ -104,7 +107,7 @@ fn accounts(snapshot: &Snapshot, system: &mut System) {
 fn preload(sources: &Sources, system: &mut System) {
     let path = sources.layout.system.join("etc/ld.so.preload");
     let at = path.display();
-    let Some(text) = text(&path, system) else {
+    let Some(text) = text(sources, &path, system) else {
         return;
     };
     let lines = text.lines().map(str::trim);
@@ -150,7 +153,7 @@ fn entry(
     // A binary already told for where it is has no lines to judge.
     let binary = alone.is_some() && compiled(path);
     let text = if starts && !binary {
-        text(path, system)
+        text(sources, path, system)
     } else {
         None
     };
@@ -181,7 +184,7 @@ fn by_place(
         Subject::Program => (false, program(sources, path, item)),
         // `preload` has read the other file of this subject.
         Subject::Preload if !path.ends_with("etc/ld.so.preload") => {
-            libraries(path, system);
+            libraries(sources, path, system);
             (false, None)
         }
         Subject::Service
@@ -230,8 +233,8 @@ fn vendor(sources: &Sources, path: &Path) -> Option<String> {
 }
 
 /// Libraries from a place anyone can write to.
-fn libraries(path: &Path, system: &mut System) {
-    let Some(text) = text(path, system) else {
+fn libraries(sources: &Sources, path: &Path, system: &mut System) {
+    let Some(text) = text(sources, path, system) else {
         return;
     };
     let lines = text.lines().map(str::trim);
