@@ -95,14 +95,8 @@ fn accounts(snapshot: &Snapshot, system: &mut System) {
 fn preload(sources: &Sources, system: &mut System) {
     let path = sources.layout.system.join("etc/ld.so.preload");
     let at = path.display();
-    let text = match read(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
-        Err(error) => {
-            let why = format!("{at}: cannot read it: {}", error.kind());
-            system.unchecked.insert(why);
-            return;
-        }
+    let Some(text) = text(&path, system) else {
+        return;
     };
     let lines = text.lines().map(str::trim);
     let loaded = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
@@ -113,19 +107,24 @@ fn preload(sources: &Sources, system: &mut System) {
     }
 }
 
-/// Directories only root can list, in one line.
+/// Directories this user cannot list. Outside the home that is normal, and
+/// said in one line.
 fn closed(sources: &Sources, snapshot: &Snapshot, system: &mut System) {
-    let home = sources.layout.home.as_deref();
-    let closed: Vec<String> = snapshot
-        .items
+    let items = snapshot.items.iter();
+    let closed = items.filter(|(_, item)| matches!(item.kind, Kind::Closed(_)));
+    let (own, others): (Vec<&PathBuf>, Vec<&PathBuf>) = closed
+        .map(|(path, _)| path)
+        .partition(|path| user_owned(sources, path));
+    let own = own
         .iter()
-        .filter(|(path, item)| {
-            matches!(item.kind, Kind::Closed(_)) && !home.is_some_and(|h| path.starts_with(h))
-        })
-        .map(|(path, _)| path.display().to_string())
+        .map(|path| format!("{}: cannot list it", path.display()));
+    system.unchecked.extend(own);
+    let others: Vec<String> = others
+        .iter()
+        .map(|path| path.display().to_string())
         .collect();
-    if !closed.is_empty() {
-        let why = format!("only root can list {}", closed.join(", "));
+    if !others.is_empty() {
+        let why = format!("only root can list {}", others.join(", "));
         system.unchecked.insert(why);
     }
 }
@@ -145,13 +144,16 @@ fn walked(snapshot: &Snapshot, system: &mut System) {
 
 fn read(path: &Path) -> io::Result<String> {
     let found = fs::metadata(path)?;
-    if !found.is_file() || found.len() > MAX_TEXT {
-        return Err(io::Error::other("not a small plain file"));
+    if !found.is_file() {
+        return Err(io::Error::other("not a plain file"));
     }
     let mut bytes = Vec::new();
     fs::File::open(path)?
-        .take(MAX_TEXT)
+        .take(MAX_TEXT + 1)
         .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_TEXT {
+        return Err(io::Error::other("larger than 1 MiB"));
+    }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -242,7 +244,9 @@ fn vendor(sources: &Sources, path: &Path) -> Option<String> {
 
 /// Libraries from a place anyone can write to.
 fn libraries(path: &Path, system: &mut System) {
-    let text = read(path).unwrap_or_default();
+    let Some(text) = text(path, system) else {
+        return;
+    };
     let lines = text.lines().map(str::trim);
     let odd = lines.filter(|line| {
         TEMPORARY.iter().any(|dir| line.starts_with(dir)) || line.starts_with("/home/")
@@ -257,17 +261,29 @@ fn libraries(path: &Path, system: &mut System) {
 
 /// What a file that says what to run says; a compiled one says nothing.
 fn text(path: &Path, system: &mut System) -> Option<String> {
+    // A link to a directory: what is in it is judged file by file.
+    if path.is_dir() {
+        return None;
+    }
     match read(path) {
         Ok(text) if text.starts_with("\x7fELF") => Some(String::new()),
         Ok(text) => Some(text),
         Err(error) => {
-            if error.kind() == io::ErrorKind::PermissionDenied {
-                let why = format!("{}: only root can read it", path.display());
-                system.unchecked.insert(why);
-            }
+            unread(path, &error, system);
             None
         }
     }
+}
+
+/// Only what is not there may be left unsaid.
+fn unread(path: &Path, error: &io::Error, system: &mut System) {
+    let why = match error.kind() {
+        io::ErrorKind::NotFound => return,
+        io::ErrorKind::PermissionDenied => "only root can read it".into(),
+        _ => format!("not read: {error}"),
+    };
+    let why = format!("{}: {why}", path.display());
+    system.unchecked.insert(why);
 }
 
 /// Which of the entries, and of what they run, a package owns after all.

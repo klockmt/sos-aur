@@ -268,3 +268,55 @@ fn a_closed_directory_is_not_said_a_second_time_for_what_is_in_it() {
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
     assert_eq!(found.unchecked.len(), 1, "{found:?}");
 }
+
+fn said(found: &System) -> String {
+    let lines = found.unchecked.iter().cloned();
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_file_that_says_what_to_run_and_cannot_be_read_is_said() {
+    let system = FakeSystem::new();
+    let padded = format!("#{}\n/tmp/x &\n", "p".repeat(1 << 20));
+    system.write("etc/systemd/system/big.service", &padded);
+    system.write("home/u/.bashrc", &padded);
+    system.write("etc/profile.d/sealed.sh", "/tmp/x\n");
+    let sealed = system.path("etc/profile.d/sealed.sh");
+    fs::set_permissions(sealed, fs::Permissions::from_mode(0o000)).expect("mode");
+    system.link("etc/profile.d/loop.sh", "loop.sh");
+    let found = judged(&system);
+    let said = said(&found);
+    for file in ["big.service", ".bashrc", "sealed.sh", "loop.sh"] {
+        assert!(said.contains(file), "{file}: {said}");
+    }
+}
+
+#[test]
+fn a_link_to_nothing_or_to_a_directory_needs_no_line() {
+    let system = FakeSystem::new();
+    system.dir("home/u/dotfiles");
+    system.link("home/u/.config/systemd/user", "../../dotfiles");
+    system.link("etc/profile.d/gone.sh", "/nowhere");
+    let found = judged(&system);
+    assert_eq!(found, System::default(), "{found:?}");
+}
+
+#[test]
+fn a_library_path_file_that_cannot_be_read_is_said() {
+    let system = FakeSystem::new();
+    let padded = format!("#{}\n/tmp/lib\n", "p".repeat(1 << 20));
+    system.write("etc/ld.so.conf.d/big.conf", &padded);
+    let found = judged(&system);
+    assert!(said(&found).contains("big.conf"), "{found:?}");
+}
+
+#[test]
+fn a_closed_directory_in_the_home_is_said() {
+    let system = FakeSystem::new();
+    system.dir("home/u/.config/autostart");
+    let closed = system.path("home/u/.config/autostart");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("mode");
+    let found = judged(&system);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
+    assert!(said(&found).contains("autostart"), "{found:?}");
+}
