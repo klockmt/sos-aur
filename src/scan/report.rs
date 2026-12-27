@@ -64,7 +64,7 @@ pub fn exit(scanned: &Scanned) -> u8 {
 
 pub fn render(scanned: &Scanned) -> Vec<String> {
     let mut lines = vec![summary(scanned)];
-    lines.push("Clean means that nothing known was found, not that a package is safe.".to_string());
+    lines.push("Clean means nothing known was found, not that a package is safe; code run as root can forge pacman's records.".to_string());
     lines.extend(scanned.notes.iter().map(|note| printable(note)));
     for standing in [Standing::Dangerous, Standing::Suspicious] {
         let found = scanned.packages.iter().filter(|p| p.standing() == standing);

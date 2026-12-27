@@ -89,7 +89,7 @@ scan_quiet() {
     local expected
     expected=$(
         printf '%s\n' 'sos-aur scan: 2 foreign packages: 2 clean' \
-            'Clean means that nothing known was found, not that a package is safe.' \
+            "Clean means nothing known was found, not that a package is safe; code run as root can forge pacman's records." \
             'Compared with the 1002 names of the June 2026 list of compromised packages; later attacks are not on it.' \
             '' 'for your information, nothing to do:' \
             '  3 entries that start programs belong to no package (made by you or your tools), not listed' \

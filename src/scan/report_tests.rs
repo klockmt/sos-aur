@@ -43,6 +43,10 @@ fn a_quiet_system_is_two_lines_and_exit_zero() {
     let quiet = scanned(vec![package("a"), package("b")]);
     let lines = render(&quiet);
     assert_eq!(lines[0], "sos-aur scan: 2 foreign packages: 2 clean");
+    assert!(
+        lines[1].ends_with("can forge pacman's records."),
+        "{lines:?}"
+    );
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(exit(&quiet), 0);
     assert_eq!(
