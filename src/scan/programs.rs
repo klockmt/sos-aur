@@ -108,7 +108,7 @@ fn specified(path: &Path, value: String) -> String {
 enum Kind {
     /// `Exec…=` lines: units, hooks, desktop entries and D-Bus services.
     Keyed,
-    /// `RUN+="…"` and `PROGRAM=="…"`.
+    /// `RUN+="…"`, `PROGRAM=="…"` and `IMPORT{program}="…"`.
     Udev,
     /// `install module command`.
     Modprobe,
@@ -138,7 +138,7 @@ impl Kind {
     fn values(self, line: &str) -> Vec<String> {
         match self {
             Self::Keyed => keyed(line).into_iter().collect(),
-            Self::Udev => quoted_after(line, &["RUN", "PROGRAM"]),
+            Self::Udev => quoted_after(line, &["RUN", "PROGRAM", "IMPORT{program}"]),
             Self::Modprobe => modprobe(line).into_iter().collect(),
             Self::Lines => vec![line.into()],
         }
@@ -181,7 +181,8 @@ fn command(value: &str, home: Option<&Path>) -> Command {
 }
 
 fn absolute(word: &str, home: Option<&Path>) -> Option<String> {
-    if let Some(rest) = word.strip_prefix("%h/").or_else(|| word.strip_prefix("~/")) {
+    const HOME: [&str; 4] = ["%h/", "~/", "$HOME/", "${HOME}/"];
+    if let Some(rest) = HOME.iter().find_map(|name| word.strip_prefix(name)) {
         return Some(home?.join(rest).to_string_lossy().into_owned());
     }
     (word.starts_with('/') && word.len() > 1).then(|| word.into())

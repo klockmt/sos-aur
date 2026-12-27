@@ -73,3 +73,14 @@ fn a_units_specifiers_for_temporary_and_runtime_places_are_filled_in() {
     // Cron reads `%` as a new line.
     assert_eq!(paths("/etc/cron.d/a", "x /tmp/%T\n"), [["/tmp/%T"]]);
 }
+
+#[test]
+fn the_home_written_as_a_variable_and_an_udev_import_are_followed() {
+    let shell = "$HOME/.a &\n${HOME}/.b &\n";
+    assert_eq!(
+        paths("/home/u/.bashrc", shell),
+        [["/home/u/.a"], ["/home/u/.b"]]
+    );
+    let udev = "IMPORT{program}=\"/tmp/i\", IMPORT{builtin}=\"/tmp/no\"\n";
+    assert_eq!(paths("/etc/udev/rules.d/1.rules", udev), [["/tmp/i"]]);
+}
