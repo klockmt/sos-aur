@@ -84,6 +84,9 @@ Otherwise that code could read the user's files and get past the archive checks.
 - Recipe code does not see the home directory, the session, other processes, the
   clone's own `.git` or the user's variables, and nothing it starts outlives the
   call. It cannot change `.SRCINFO`.
+- Of the host's accounts it sees one name, the `DownloadUser` of `pacman.conf`
+  (`alpm` on Arch). Without it pacman stops, and so does every build that has
+  dependencies.
 - Its network is its own, through `pasta`, with an `nftables` filter inside it for
   the addresses `pasta` alone would leave open. The internet and the local network
   are reachable; the services and sockets of this machine are not, except its

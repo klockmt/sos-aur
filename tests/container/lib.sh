@@ -78,7 +78,7 @@ setup_pacman() {
     mkdir -p "$localrepo"
     publish_repo_package repodep 1
     publish_repo_package repopkg 1
-    printf '%s\n' '[options]' 'Architecture = auto' 'DisableSandbox' 'LocalFileSigLevel = Optional' \
+    printf '%s\n' '[options]' 'Architecture = auto' 'DisableSandbox' 'DownloadUser = alpm' 'LocalFileSigLevel = Optional' \
         '[local-test]' 'SigLevel = Never' "Server = file://$localrepo" |
         sudo tee /etc/pacman.conf >/dev/null
     sudo pacman -Sy --noconfirm >/dev/null

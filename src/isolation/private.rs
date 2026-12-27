@@ -12,6 +12,8 @@ use crate::runner::{Call, Runner};
 
 const SYSTEM_CONFIG: &str = "/etc/makepkg.conf";
 const GPG_TIMEOUT: Duration = Duration::from_secs(60);
+const PACMAN_CONF: &str = "/usr/bin/pacman-conf";
+const PACMAN_TIMEOUT: Duration = Duration::from_secs(30);
 /// The file in `KEYS` the sandbox imports before makepkg runs.
 pub const KEY_FILE: &str = "pgp.gpg";
 
@@ -67,7 +69,7 @@ fn blank_repository(dir: &Path) -> io::Result<PathBuf> {
     Ok(git)
 }
 
-/// Only the builder, so the host's accounts and hosts file stay out.
+/// Only the builder at first, so the host's accounts and hosts file stay out.
 fn accounts(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()> {
     let (uid, gid) = (user.uid, user.gid);
     let passwd = format!(
@@ -85,6 +87,26 @@ fn accounts(dir: &Path, user: &User<'_>, private: &mut Private) -> io::Result<()
             .push(Bind::new(file, format!("/etc/{name}")));
     }
     Ok(())
+}
+
+/// Adds the account pacman.conf names as `DownloadUser`, as Arch's own does.
+/// makepkg asks pacman about dependencies, and pacman stops on a name it cannot
+/// look up. Nothing inside can become that user, so it gets nobody's number.
+pub fn download_user(dir: &Path, runner: &dyn Runner) -> Result<(), String> {
+    let output = runner.run(&Call::new(PACMAN_CONF, ["DownloadUser"], PACMAN_TIMEOUT))?;
+    if output.status != 0 {
+        let why = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("pacman-conf DownloadUser: {}", why.trim()));
+    }
+    let answer = String::from_utf8_lossy(&output.stdout);
+    let name = answer.trim();
+    if name.is_empty() {
+        return Ok(());
+    }
+    let file = dir.join("passwd");
+    let known = fs::read_to_string(&file).map_err(|error| error.to_string())?;
+    let line = format!("{name}:x:65534:65534::/:/usr/bin/nologin\n");
+    fs::write(&file, known + &line).map_err(|error| error.to_string())
 }
 
 /// rustup's toolchains, without the rest: settings.toml also records the

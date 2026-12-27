@@ -56,6 +56,27 @@ fn the_accounts_hold_only_the_builder() {
     assert!(targets(&private).contains(&"/etc/hosts".into()));
 }
 
+/// pacman stops when it cannot look up the user its configuration names.
+#[test]
+fn the_user_pacman_downloads_as_can_be_looked_up() {
+    let fixture = Fixture::new();
+    let dir = fixture.path("pkg");
+    for (says, expected) in [("", 0), ("alpm\n", 1)] {
+        fixture
+            .run(&[], |user| prepare(&dir, user))
+            .expect("prepare");
+        download_user(&dir, &FakeRunner::answering(0, says)).expect("asked");
+        let passwd = fs::read_to_string(dir.join("passwd")).expect("passwd");
+        let found = passwd.lines().filter(|line| line.starts_with("alpm:x:"));
+        assert_eq!(
+            (found.count(), passwd.lines().count()),
+            (expected, 3 + expected)
+        );
+    }
+    let failed = download_user(&dir, &FakeRunner::answering(1, ""));
+    assert!(failed.is_err_and(|why| why.contains("DownloadUser")));
+}
+
 #[test]
 fn the_git_directory_shown_is_a_repository_without_commits() {
     let fixture = Fixture::new();
