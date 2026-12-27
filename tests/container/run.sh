@@ -46,6 +46,10 @@ readonly scenarios=(
     after_install_attacks after_ordinary_packages_are_silent
     after_report_leaves_stdout_alone after_a_later_failure after_an_interrupt
     after_nothing_from_the_aur after_a_script_cannot_hide_its_work
+    scan_quiet scan_listed_package scan_install_script scan_hook
+    scan_altered_binary scan_ordinary_differences scan_setuid_added
+    scan_gone_from_aur scan_recipe_turned scan_unowned scan_offline
+    scan_interrupted
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for

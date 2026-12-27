@@ -20,6 +20,7 @@ aur.py prebuilt NAME VERSION URL [URL-SHOWN]   (a readable recipe that downloads
                                                another address)
 aur.py release OWNER/REPO TAG FILE DIGEST      (what the mock forge publishes;
                                                DIGEST none leaves it out)
+aur.py unpublish NAME        (the RPC no longer has it)
 aur.py serve
 """
 
@@ -328,6 +329,12 @@ def enter(name, version, depends=()):
     CATALOG.write_text(json.dumps(catalog))
 
 
+def unpublish(name):
+    catalog = json.loads(CATALOG.read_text())
+    del catalog[name]
+    CATALOG.write_text(json.dumps(catalog))
+
+
 def rpc_reply(query):
     params = urllib.parse.parse_qs(query)
     kind = params.get("type", [""])[0]
@@ -407,6 +414,8 @@ if __name__ == "__main__":
         rename_base(*args)
     elif command == "prebuilt":
         prebuilt(*args)
+    elif command == "unpublish":
+        unpublish(*args)
     elif command == "release":
         release(*args)
     else:

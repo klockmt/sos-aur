@@ -8,7 +8,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --quiet
 cargo test --locked --quiet --all-features
-shellcheck -x check.sh tests/container/{run,gate,scenarios,lib,real,recipe,unread,archive,isolation,builds,origin,after,after-attack}.sh
+shellcheck -x check.sh tests/container/{run,gate,scenarios,lib,real,recipe,unread,archive,isolation,builds,origin,after,after-attack,scan}.sh
 for script in tests/container/{fake-traur,probe.py,after-hide.py}; do
     python -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$script"
 done
