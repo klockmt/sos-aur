@@ -256,6 +256,8 @@ source /tests/after.sh
 source /tests/scan.sh
 # shellcheck source=tests/container/paru.sh
 source /tests/paru.sh
+# shellcheck source=tests/container/attacks.sh
+source /tests/attacks.sh
 
 setup >/dev/null || exit 2
 "$@"

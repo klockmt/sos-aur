@@ -50,7 +50,9 @@ readonly scenarios=(
     scan_altered_binary scan_ordinary_differences scan_setuid_added
     scan_gone_from_aur scan_recipe_turned scan_unowned scan_offline
     scan_interrupted paru_targets paru_devel_git paru_split paru_local
-    paru_enabled paru_interrupted
+    paru_enabled paru_interrupted attack_adopted_orphan
+    attack_written_by_the_build attack_foreign_patches attack_compiled_setup
+    attack_accepted_package attack_accepted_file
 )
 
 # Scenarios whose recipes need a second machine to reach: lib.sh builds it, for
@@ -61,7 +63,9 @@ readonly lan_scenarios=(
     real_archive_remembered_content real_archive_install_script
     origin_matching_hash origin_differing_hash origin_no_published_hash
     origin_unlisted_host origin_api_down origin_moved origin_srcinfo_mismatch
-    paru_devel_git
+    paru_devel_git attack_adopted_orphan attack_written_by_the_build
+    attack_foreign_patches attack_compiled_setup attack_accepted_package
+    attack_accepted_file
 )
 
 run() {
