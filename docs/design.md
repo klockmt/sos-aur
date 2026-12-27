@@ -31,7 +31,9 @@ finished features.
 - An answered question is not asked again while the recipe is the same apart from
   its version. An answer is remembered only for suspicious findings, with their
   exact evidence and a digest of the whole recipe in which only literal `pkgver`
-  and `pkgrel` values and checksums are blanked, and .SRCINFO is left out. Any
+  and `pkgrel` values and checksums are blanked, and .SRCINFO is left out. Only
+  values before the first function or line the reader does not know are blanked,
+  so some recipes ask again at every version: better than a looser reader. Any
   other change, in any file, asks again: an accepted file cannot change, and a
   later recipe cannot start running it, without a new question. `allow` is
   stricter and holds for the exact recipe digest. Files git does not track are
@@ -99,9 +101,12 @@ Otherwise that code could read the user's files and get past the archive checks.
 **Before the build**
 - traur verdict: `Malicious` is dangerous; `Sketchy`, `Suspicious`, `Dangerous`
   and `Unknown` are suspicious; `Ok` and `Trusted` are clean. These are the
-  tiers at which traur itself blocks, asks and continues.
-- Recipe files traur does not read: traur reads only the PKGBUILD, `.install` and
-  the files listed in `source`, so the others go through a second traur scan.
+  tiers at which traur itself blocks, asks and continues. One exception: an
+  install script that runs a command the installed version's did not is always
+  suspicious. None of 117 real updates of 24 popular packages did that.
+- Every recipe file except the PKGBUILD goes through a second traur scan: traur
+  reads only the PKGBUILD, `.install` and the files listed in `source`, and we do
+  not guess which ones it read.
   traur's rules are written for shell, so only shell files keep a dangerous
   result there; in any other file it is suspicious. A file no scan can read is
   suspicious when it can hold code, and a notice when it is plain media, a PDF or
@@ -151,7 +156,8 @@ to look and how to undo; name the snap-pac snapshot when one exists.
   memory. Once pacman has done anything it is not taken again, so an install
   script cannot replace it.
 - The report says what differs, never who did it. A change is left out only when
-  pacman's records show that a package installed in the run shipped exactly that.
+  pacman's records show that a package installed in the run shipped exactly that,
+  or when it is a yes given at our own question during the run.
 - What needs root to read is named in one line: for a file, only whether it
   changed; for a directory, only what was added or removed directly in it.
 - Contents are never kept or shown, only their hash. Without a "before" the
@@ -174,7 +180,8 @@ suspicious by itself.
   manifest. Rights and hooks that honest packages have are only mentioned.
 - The recipe is the one the AUR has now, which may not be the one installed.
 - Unowned entries are judged by what they run and, with traur, by their text.
-  Quiet ones that run a program of nobody's are named; the rest are counted.
+  Quiet ones that run a program of nobody's or of a foreign package are named;
+  the rest are counted.
 - What could not be read is said. Exit status: 0 nothing to look at, 1 something
   to look at, 3 nothing found but not all was checked, 2 could not run. What
   only root can read in the system's places does not change it.
@@ -196,6 +203,16 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
   upstream release, or from another file of the same repository or host.
 - Downloads made inside `prepare()`, `build()` or `package()` are not judged by
   origin, nor are prebuilt files with neutral names in a recipe with a `build()`.
+- A recipe that builds from source may run a script from a second repository of a
+  stranger, as a "patch": many honest ones do, so only traur's reading and the
+  age of the package can tell. In a `-bin` recipe the new origin is asked about.
+- An install script that runs a compiled program of its own package is not
+  stopped. What that program leaves behind is in the report after the install.
+- `paru -B` on the user's own directory asks every time, because the AUR does not
+  know the package.
+- Of 45 popular packages, 11 ask before the build and none is blocked. Five are
+  asked about shell tricks that traur sees in text that is not shell, such as a
+  licence. They stay: a recipe can run such a file. The answer is remembered.
 - Malicious build code can still use the internet and the local network, reach
   containers and virtual machines of this machine by their own addresses, read the
   installed-package list, `makepkg.conf` and the installed toolchains, use up CPU,
@@ -227,6 +244,7 @@ Out of scope: VirusTotal, AI analysis, graphical interface.
 
 ## Tests
 
-Harmless packages imitate known attacks. They run in a container with the real
-paru. No real malware, and nothing in the tests touches the host's packages.
+Harmless packages imitate known attacks: those of 2018, 2025 and June 2026 go
+through the whole chain with the real traur (`tests/container/attacks.sh`). They
+run in a container with the real paru. No real malware, and nothing in the tests touches the host's packages.
 `./check.sh` runs every test.
