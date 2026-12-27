@@ -493,3 +493,24 @@ fn something_other_than_a_file_where_commands_are_read_is_said() {
     let found = judged(&system);
     assert!(said(&found).contains("x.sh"), "{found:?}");
 }
+
+#[test]
+fn a_program_that_cannot_be_looked_at_is_not_taken_for_a_missing_one() {
+    let system = FakeSystem::new();
+    system.dir("root");
+    system.write("root/.x", "x");
+    unit(&system, "etc/systemd/system/a.service", "/root/.x", "");
+    unit(
+        &system,
+        "etc/systemd/system/b.service",
+        "/usr/local/gone",
+        "",
+    );
+    let closed = system.path("root");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("mode");
+    let found = judged(&system);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).expect("mode");
+    let said = messages(&found).join("\n");
+    assert!(said.contains("a.service runs /root/.x"), "{found:?}");
+    assert_eq!(found.findings.len(), 1, "{said}");
+}

@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::after::item::{Item, Kind};
@@ -272,7 +273,8 @@ fn owned(
         named.chain([entry.path.clone()])
     });
     let wanted: BTreeSet<PathBuf> = programs
-        .filter_map(|path| fs::canonicalize(path).ok())
+        // One that cannot be followed is still asked about by its name.
+        .map(|path| fs::canonicalize(&path).unwrap_or(path))
         .collect();
     let pacman: &Pacman = &sources.pacman;
     let owners: BTreeMap<PathBuf, String> = pacman.owners(&snapshot.installed, &wanted)?;
@@ -325,6 +327,19 @@ fn quiet(
         let entries = system.named.entry(program.clone()).or_default();
         entries.insert(target.clone());
     }
+}
+
+/// Whether the program or script at `index` is where this user may not look, so
+/// that only its name says whether a package owns it.
+fn hidden(sources: &Sources, owned: &BTreeSet<PathBuf>, command: &Command, index: usize) -> bool {
+    let program = index == 0 || (index == 1 && command.interpreted);
+    let Some(path) = command.paths.get(index).filter(|_| program) else {
+        return false;
+    };
+    let path = on_system(sources, path);
+    let denied =
+        fs::canonicalize(&path).is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
+    denied && !owned.contains(&path) && !administered(sources, &path)
 }
 
 /// The file behind the path at `index` of `command`, when it is a program, or
@@ -382,6 +397,11 @@ fn wrong(
     command.paths.iter().enumerate().find_map(|(index, path)| {
         if TEMPORARY.iter().any(|dir| path.starts_with(dir)) {
             return Some(format!("{at} runs {path}, in a temporary directory"));
+        }
+        if !entry.user && hidden(sources, owned, command, index) {
+            return Some(format!(
+                "{at} runs {path}, which no package owns and only root can look at"
+            ));
         }
         let real = unowned(sources, owned, command, index)?;
         let odd = match entry.user {
