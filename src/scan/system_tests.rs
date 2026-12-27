@@ -47,7 +47,7 @@ fn a_clean_system_says_nothing() {
 }
 
 #[test]
-fn a_unit_the_user_wrote_for_their_own_program_is_only_counted() {
+fn a_unit_the_user_wrote_for_their_own_program_is_named_not_flagged() {
     let system = FakeSystem::new();
     program_file(&system, "usr/local/bin/mine", "#!/bin/sh\n");
     unit(
@@ -65,7 +65,9 @@ fn a_unit_the_user_wrote_for_their_own_program_is_only_counted() {
     );
     let found = judged(&system);
     assert_eq!(messages(&found), Vec::<&str>::new());
-    assert_eq!(found.unlisted, 2);
+    let named: Vec<&String> = found.named.keys().collect();
+    assert_eq!(named, ["/home/u/bin/tool", "/usr/local/bin/mine"]);
+    assert_eq!(found.unlisted, 0);
 }
 
 #[test]
@@ -432,4 +434,43 @@ fn restart_is_read_as_systemd_reads_it() {
         let found = judged(&system);
         assert_eq!(found.findings.len(), findings, "{text:?}: {found:?}");
     }
+}
+
+#[test]
+fn entries_running_a_program_of_your_own_are_named_once_under_it() {
+    let system = FakeSystem::new();
+    program_file(&system, "usr/local/bin/mine", "#!/bin/sh\n");
+    unit(
+        &system,
+        "etc/systemd/system/a.service",
+        "/usr/local/bin/mine",
+        "",
+    );
+    unit(
+        &system,
+        "etc/systemd/system/b.service",
+        "/usr/local/bin/mine",
+        "",
+    );
+    system.link(
+        "etc/systemd/system/multi-user.target.wants/a.service",
+        "../a.service",
+    );
+    system.write("etc/cron.d/nothing", "@daily root /usr/local/absent\n");
+    let scanned = crate::scan::report::Scanned {
+        system: judged(&system),
+        ..Default::default()
+    };
+    let lines = crate::scan::report::render(&scanned).join("\n");
+    let dir = system.path("etc/systemd/system");
+    let dir = dir.display();
+    let named = format!(
+        "\n  /usr/local/bin/mine belongs to no package and is run by {dir}/a.service, \
+         {dir}/b.service\n"
+    );
+    assert!(lines.contains(&named), "{lines}");
+    assert!(
+        lines.contains("\n  1 entries that start programs"),
+        "{lines}"
+    );
 }

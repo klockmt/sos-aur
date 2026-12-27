@@ -160,12 +160,26 @@ fn noted(scanned: &Scanned) -> Vec<String> {
     let each = all.into_iter();
     let each = each.map(|(heading, about)| format!("  {heading}: {}", about.join("; ")));
     let mut lines: Vec<String> = each.collect();
+    lines.extend(named(&scanned.system));
     lines.extend(unlisted(scanned.system.unlisted));
     if !lines.is_empty() {
         let title = "for your information, nothing to do:".into();
         lines.splice(0..0, [String::new(), title]);
     }
     lines
+}
+
+/// One line per program of nobody's, with everything that runs it.
+fn named(system: &System) -> impl Iterator<Item = String> {
+    system.named.iter().map(|(program, entries)| {
+        let entries = entries.iter();
+        let by: Vec<String> = entries
+            .map(|entry| printable(&entry.display().to_string()))
+            .collect();
+        let program = printable(program);
+        let by = by.join(", ");
+        format!("  {program} belongs to no package and is run by {by}")
+    })
 }
 
 fn unlisted(count: usize) -> Option<String> {

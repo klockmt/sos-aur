@@ -13,7 +13,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sos-aur scan` checks every installed foreign package (the list of names
   compromised in June 2026, the stored install script and installed files,
   files changed since the install, the recipe the AUR has now) and the system
-  entries no package owns. Each package is dangerous, suspicious, not checked
+  entries no package owns. Programs no package owns that such entries run
+  are named, even when nothing is wrong with them. Each package is dangerous, suspicious, not checked
   or clean. It changes nothing, needs no root and never runs recipe code. Exit
   status: 0 nothing to look at, 1 something to look at, 3 nothing found but not
   all could be checked, 2 error. What only root can look at is said and does

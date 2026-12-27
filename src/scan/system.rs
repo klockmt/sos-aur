@@ -42,7 +42,11 @@ pub struct System {
     pub unchecked: BTreeSet<String>,
     /// Only root can look there, which is normal: said, and no more.
     pub root_only: BTreeSet<String>,
-    /// Entries that start programs, belong to no package and need no line.
+    /// Programs no package owns that entries with nothing wrong run, and those
+    /// entries.
+    pub named: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// The other entries that start programs, belong to no package and need no
+    /// line.
     pub unlisted: usize,
 }
 
@@ -276,22 +280,60 @@ fn one(
     traur: &Reader<'_>,
     system: &mut System,
 ) {
-    let target = fs::canonicalize(&entry.path).ok();
-    if target.is_some_and(|to| owned.contains(&to)) {
+    let target = fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone());
+    if owned.contains(&target) {
         return;
     }
     let run = entry
         .commands
         .iter()
-        .find_map(|command| run(sources, owned, entry, command));
+        .find_map(|command| wrong(sources, owned, entry, command));
     let mut said: Vec<String> = run.or_else(|| entry.alone.clone()).into_iter().collect();
     said.extend(read_by(traur, sources, entry, system));
     if said.is_empty() {
-        system.unlisted += 1;
+        quiet(sources, owned, entry, target, system);
     }
     let said = said.into_iter();
     let findings = said.map(|message| found(Severity::Suspicious, message));
     system.findings.extend(findings);
+}
+
+/// An entry with nothing wrong, at `target` behind its links: named under each
+/// program of nobody's it runs, and only counted when it runs none.
+fn quiet(
+    sources: &Sources,
+    owned: &BTreeSet<PathBuf>,
+    entry: &Entry,
+    target: PathBuf,
+    system: &mut System,
+) {
+    let programs = entry.commands.iter().flat_map(|command| {
+        let paths = command.paths.iter().enumerate();
+        paths.filter(|(index, _)| unowned(sources, owned, command, *index).is_some())
+    });
+    let programs: BTreeSet<&String> = programs.map(|(_, path)| path).collect();
+    if programs.is_empty() {
+        system.unlisted += 1;
+    }
+    for program in programs {
+        let entries = system.named.entry(program.clone()).or_default();
+        entries.insert(target.clone());
+    }
+}
+
+/// The file behind the path at `index` of `command`, when it is a program, or
+/// a script handed to one, that no package owns.
+fn unowned(
+    sources: &Sources,
+    owned: &BTreeSet<PathBuf>,
+    command: &Command,
+    index: usize,
+) -> Option<PathBuf> {
+    let path = command.paths.get(index)?;
+    let real = fs::canonicalize(on_system(sources, path)).ok()?;
+    let script = index > 0 && command.interpreted;
+    let runs = !owned.contains(&real) && (script || executable(&real));
+    runs.then_some(real)
 }
 
 /// What the entry itself does, which its places and programs do not show.
@@ -324,7 +366,7 @@ fn read_by(
 }
 
 /// What is wrong with one command line of `entry`, if anything.
-fn run(
+fn wrong(
     sources: &Sources,
     owned: &BTreeSet<PathBuf>,
     entry: &Entry,
@@ -335,11 +377,7 @@ fn run(
         if TEMPORARY.iter().any(|dir| path.starts_with(dir)) {
             return Some(format!("{at} runs {path}, in a temporary directory"));
         }
-        let real = fs::canonicalize(on_system(sources, path)).ok()?;
-        let script = index > 0 && command.interpreted;
-        if owned.contains(&real) || !(script || executable(&real)) {
-            return None;
-        }
+        let real = unowned(sources, owned, command, index)?;
         let odd = match entry.user {
             true => entry.restarts.is_some() && compiled(&real),
             false => !administered(sources, &real),
