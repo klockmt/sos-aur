@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use super::accounts::AccountChange;
-use super::attribute::{Answer, Comparison};
+use super::attribute::{Comparison, States};
 use super::finding::Finding;
 use super::pacman::name_of;
 use super::snapshot::{Stored, grants};
@@ -150,11 +150,13 @@ fn is_told(
     before: Option<&Stored>,
     after: Option<&Stored>,
     decided: bool,
-    answered: Option<&Answer>,
+    answered: Option<&States>,
 ) -> bool {
     // A yes given at our own question in this run is no news.
-    let unexplained =
-        |old, new| old != new && answered.is_none_or(|yes| yes.from != old || yes.to != new);
+    let ours = |old, new| {
+        answered.is_some_and(|states| states.last() == Some(&new) && states.contains(&old))
+    };
+    let unexplained = |old, new| old != new && !ours(old, new);
     match (before, after) {
         (Some(old), Some(new)) => {
             unexplained(old.grants, new.grants) || (!decided && old.trust != new.trust)

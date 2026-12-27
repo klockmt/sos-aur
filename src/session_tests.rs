@@ -2,7 +2,6 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
-use crate::after::attribute::Answer;
 use crate::private_dir::PrivateDir;
 use crate::verdict::Severity;
 
@@ -149,19 +148,16 @@ fn keeps_the_recipe_files_and_what_the_recipe_stage_found() {
 }
 
 #[test]
-fn keeps_the_answers_given_to_this_run() {
+fn keeps_the_answers_given_to_this_run_as_one_chain() {
     let (dir, session) = started(false);
-    let answer = Answer {
-        from: [1; 32],
-        to: [2; 32],
-    };
-    session
-        .record_answer(Path::new("/clones/pkg"), answer)
-        .expect("record");
-    assert_eq!(
-        session.answers().expect("answers"),
-        [("pkg".to_string(), answer)].into()
-    );
+    let at = Path::new("/clones/pkg");
+    let states = || session.answers().expect("answers")["pkg"].clone();
+    session.record_answer(at, [1; 32], [2; 32]).expect("record");
+    session.record_answer(at, [2; 32], [3; 32]).expect("record");
+    assert_eq!(states(), [[1; 32], [2; 32], [3; 32]]);
+    // Written by someone else in between: what came before is not ours.
+    session.record_answer(at, [7; 32], [8; 32]).expect("record");
+    assert_eq!(states(), [[7; 32], [8; 32]]);
     fs::write(dir.path().join("answers/pkg"), [1; 40]).expect("cut");
     assert!(session.answers().is_err());
 }

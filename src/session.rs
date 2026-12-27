@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::after::attribute::Answer;
+use crate::after::attribute::States;
 use crate::aur_urls::AurUrls;
 use crate::digest::Digests;
 use crate::listing;
@@ -237,22 +237,29 @@ impl Session {
         fs::write(self.record("listings", clone_dir)?, listed)
     }
 
-    /// The gate stored a yes in this package's record.
-    pub fn record_answer(&self, clone_dir: &Path, answer: Answer) -> io::Result<()> {
-        let both = [answer.from, answer.to].concat();
-        fs::write(self.record("answers", clone_dir)?, both)
+    /// The gate stored a yes in this package's record, which changed what it
+    /// lets through from `from` to `to`.
+    pub fn record_answer(&self, clone_dir: &Path, from: [u8; 32], to: [u8; 32]) -> io::Result<()> {
+        let path = self.record("answers", clone_dir)?;
+        let mut states = read_optional(&path)?.unwrap_or_default();
+        // A chain only as long as nobody else wrote in between.
+        if !states.ends_with(&from) {
+            states = from.to_vec();
+        }
+        states.extend(to);
+        fs::write(path, states)
     }
 
-    pub fn answers(&self) -> io::Result<BTreeMap<String, Answer>> {
+    pub fn answers(&self) -> io::Result<BTreeMap<String, States>> {
         let read = |base: String| {
             let stored = fs::read(self.root.join("answers").join(&base))?;
-            let halves = stored.split_first_chunk::<32>();
-            let answer = halves.and_then(|(from, to)| {
-                let to = to.try_into().ok()?;
-                Some(Answer { from: *from, to })
-            });
-            let answer = answer.ok_or_else(|| invalid(format!("answer of {base} is cut")))?;
-            Ok((base, answer))
+            let (states, rest) = stored.as_chunks::<32>();
+            if !rest.is_empty() {
+                return Err(invalid(format!(
+                    "answers of {base}: expected 32-byte hashes"
+                )));
+            }
+            Ok((base, states.to_vec()))
         };
         self.entries("answers")?.into_iter().map(read).collect()
     }

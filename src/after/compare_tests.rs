@@ -2,7 +2,7 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 
 use super::*;
-use crate::after::attribute::{Answer, Run};
+use crate::after::attribute::Run;
 use crate::after::fake_system::{FakeGzip, FakeSystem};
 use crate::after::finding::Owner;
 use crate::after::places::Subject;
@@ -251,23 +251,23 @@ fn a_yes_stored_by_this_run_is_told_only_when_the_record_is_not_as_it_left_it() 
     let at = "home/u/.local/state/sos-aur/packages/mine.json";
     let before = system.take();
     system.write(at, &bytes(&yes("d")));
-    let told = |from: &Record, to: &Record| {
-        let answer = Answer {
-            from: grants(from),
-            to: grants(to),
-        };
+    let told = |states: &[&Record]| {
+        let states = states.iter().map(|record| grants(record)).collect();
         let run = Run {
             decided: ["mine".into()].into(),
-            answered: [("mine".into(), answer)].into(),
+            answered: [("mine".into(), states)].into(),
             ..Run::default()
         };
         let (sources, after) = (system.sources(), system.take());
         findings(&Comparison::new(&sources, &FakeGzip, &before, &after, &run)).len()
     };
-    assert_eq!(told(&Record::default(), &yes("d")), 0);
+    let nothing = Record::default();
+    assert_eq!(told(&[&nothing, &yes("d")]), 0);
+    // The second of two yeses, whichever of them the snapshot saw.
+    assert_eq!(told(&[&nothing, &yes("first"), &yes("d")]), 0);
     // Changed after the yes, or before it was stored.
-    assert_eq!(told(&Record::default(), &yes("other")), 1);
-    assert_eq!(told(&yes("planted"), &yes("d")), 1);
+    assert_eq!(told(&[&nothing, &yes("other")]), 1);
+    assert_eq!(told(&[&yes("planted"), &yes("d")]), 1);
 }
 
 #[test]

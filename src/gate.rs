@@ -8,7 +8,6 @@ use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::after::attribute::Answer;
 use crate::after::channel::Baseline;
 use crate::after::snapshot::grants;
 use crate::approval::{self, Memory};
@@ -175,11 +174,8 @@ impl Gate<'_> {
         match memory.answered(report) {
             // Told to the shim, so the report does not call it a change.
             Ok((before, after)) => {
-                let answer = Answer {
-                    from: grants(&before),
-                    to: grants(&after),
-                };
-                self.session.record_answer(package.dir, answer)
+                self.session
+                    .record_answer(package.dir, grants(&before), grants(&after))
             }
             Err(why) => {
                 self.not_remembered(&why);

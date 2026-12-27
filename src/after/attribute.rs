@@ -25,15 +25,12 @@ pub struct Run {
     /// Package bases it decided on.
     pub decided: BTreeSet<String>,
     /// Package bases whose record it stored a yes in.
-    pub answered: BTreeMap<String, Answer>,
+    pub answered: BTreeMap<String, States>,
 }
 
-/// What a record let through before and after a yes was stored in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Answer {
-    pub from: [u8; 32],
-    pub to: [u8; 32],
-}
+/// What a record let through, oldest first: before the run's first yes in it,
+/// then after each one.
+pub type States = Vec<[u8; 32]>;
 
 /// The two snapshots, and pacman's records to explain their differences with.
 pub struct Comparison<'a> {

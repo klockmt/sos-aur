@@ -310,8 +310,7 @@ fn a_yes_is_not_asked_again_until_the_recipe_changes() {
     let answered = run.session.answers().expect("answers");
     let kept = run.records.stored("pkg").expect("record");
     let nothing = grants(&Default::default());
-    assert_eq!(answered["pkg"].from, nothing);
-    assert_eq!(answered["pkg"].to, grants(&kept));
+    assert_eq!(answered["pkg"], [nothing, grants(&kept)]);
     run.again();
     run.terminal.answer = Some(false);
     assert_eq!(run.call(VERIFY), 0);
