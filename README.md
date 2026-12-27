@@ -12,7 +12,9 @@ is safe. The checks see only what they know how to read, and code that runs as
 root can hide its traces. Repository packages are not checked: pacman verifies
 their signatures.
 
-Not released yet. There is no download and no AUR package.
+Not released yet: it is young, and has been used on one machine and in test
+containers. There is no download and no AUR package. Please report what breaks
+in the [issues](https://github.com/klockmt/sos-aur/issues).
 
 - [docs/guide.md](docs/guide.md): what each check does, how to answer and how
   to unblock, the problems you may meet.
@@ -71,6 +73,8 @@ There is no release yet. Build it with a stable Rust toolchain (the repository
 selects `stable`):
 
 ```
+git clone https://github.com/klockmt/sos-aur
+cd sos-aur
 cargo build --release --locked
 mkdir -p ~/.local/bin
 cp target/release/sos-aur ~/.local/bin/
