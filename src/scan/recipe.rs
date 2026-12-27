@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::consts::ARCH;
+use std::path::Path;
 
 use crate::aur_rpc::AurRpc;
 use crate::builtin::Outside;
@@ -71,12 +72,17 @@ impl Recipes<'_> {
             clone_dir: &clone_dir,
             package_base: base,
         });
-        let srcinfo = srcinfo::read(&clone_dir).ok().flatten();
-        let version = srcinfo.and_then(|text| fixed_version(&text));
+        let declared = declared_version(&clone_dir);
+        let version = declared.as_ref().ok().cloned().flatten();
         let moved_on = version.as_deref().is_some_and(|now| now != installed);
-        let old = match moved_on {
-            true => old_download::check(runner, &self.releases, &clone_dir, base, installed),
-            false => Vec::new(),
+        let old = match (declared, moved_on) {
+            (Err(why), _) => vec![Said::Unchecked(format!(
+                "the installed version was not compared with the recipe's: {why}"
+            ))],
+            (Ok(_), true) => {
+                old_download::check(runner, &self.releases, &clone_dir, base, installed)
+            }
+            (Ok(_), false) => Vec::new(),
         };
         Ok(Examined {
             report,
@@ -85,6 +91,12 @@ impl Recipes<'_> {
             old,
         })
     }
+}
+
+/// The version the recipe in `dir` declares, when it declares a fixed one.
+fn declared_version(dir: &Path) -> Result<Option<String>, String> {
+    let srcinfo = srcinfo::read(dir)?;
+    Ok(srcinfo.and_then(|text| fixed_version(&text)))
 }
 
 /// The version to compare the installed one with. A recipe that builds from a

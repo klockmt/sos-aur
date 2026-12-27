@@ -1,6 +1,8 @@
+use std::os::unix::fs::symlink;
 use std::rc::Rc;
 
 use super::*;
+use crate::private_dir::PrivateDir;
 use crate::test_fakes::FakeRunner;
 
 fn installed(name: &str, base: &str) -> Installed {
@@ -65,4 +67,13 @@ fn a_recipe_that_builds_from_a_repository_has_no_version_to_compare() {
     let moving = format!("{head}\tsource = git+https://e.example/x.git\npkgname = x\n");
     assert_eq!(fixed_version(&fixed).as_deref(), Some("1.r2-1"));
     assert_eq!(fixed_version(&moving), None);
+}
+
+#[test]
+fn a_srcinfo_that_cannot_be_read_is_not_taken_for_no_version() {
+    let dir = PrivateDir::create(&std::env::temp_dir()).expect("dir");
+    assert_eq!(declared_version(dir.path()), Ok(None));
+    symlink("/dev/zero", dir.path().join(".SRCINFO")).expect("link");
+    let why = declared_version(dir.path()).expect_err("unread");
+    assert!(why.contains(".SRCINFO"), "{why}");
 }
